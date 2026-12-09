@@ -50,11 +50,11 @@ use sunspec_kit::{Device, PowerLimit};
 // its role (e.g. GridServiceSunSpec) in extension 1.3.6.1.4.1.50316.802.1.
 let mut roots = RootCertStore::empty();
 roots.add(deployment_ca)?;
-let config = Arc::new(
-    ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_client_auth_cert(controller_chain, controller_key)?,
-);
+let mut config = ClientConfig::builder()
+    .with_root_certificates(roots)
+    .with_client_auth_cert(controller_chain, controller_key)?;
+config.max_fragment_size = Some(512); // records a constrained device accepts
+let config = Arc::new(config);
 
 let open = move || {
     let tcp = TcpStream::connect("192.0.2.10:802")?;
@@ -75,6 +75,14 @@ let report = device.control(&inventory, &PowerLimit::percent(60.0).revert_after(
 Nothing in sunspec-kit is specific to TLS, and it adds no TLS dependency: the stream is
 yours. The repository's `tests/secure.rs` runs this setup end to end with a generated CA,
 role certificates and a device that authorizes by role.
+
+**Suites and record size.** A device must offer TLS 1.2 `ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`
+and `…_AES_128_CCM_8`, and for TLS 1.3 `AES_128_GCM_SHA256` (§3.1). rustls has no CCM
+suites, so it connects through GCM, which needs the device to hold an ECDSA certificate.
+A device may also accept TLS records of only 512 bytes (SunSpecTCP-59). rustls does not
+negotiate a smaller record size, so `max_fragment_size` keeps the records it sends at 512 bytes. A SunSpec read of
+125 registers is 259 bytes and fits one record. `tests/secure.rs` runs both suites
+against a device restricted to them.
 
 **Roles.** Every device supports `ReadOnlySunSpec` (read everything, write nothing),
 `GridServiceSunSpec` (write commanded and autonomous DER functions, not protection or

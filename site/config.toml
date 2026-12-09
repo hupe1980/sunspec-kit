@@ -25,7 +25,7 @@ dark_theme = "ayu-dark"
 [extra]
 repository = "https://github.com/hupe1980/sunspec-kit"
 crate_name = "sunspec-kit"
-version = "0.1.0"
+version = "0.1.1"
 crates_io = "https://crates.io/crates/sunspec-kit"
 docs_rs = "https://docs.rs/sunspec-kit"
 license = "MIT OR Apache-2.0"

@@ -18,12 +18,15 @@ use rcgen::{
     KeyPair, KeyUsagePurpose,
 };
 use rustls::client::danger::HandshakeSignatureValid;
+use rustls::crypto::CryptoProvider;
+use rustls::crypto::aws_lc_rs::{cipher_suite, default_provider};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, UnixTime};
 use rustls::server::WebPkiClientVerifier;
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::version::{TLS12, TLS13};
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName, RootCertStore, ServerConfig,
-    ServerConnection, SignatureScheme, StreamOwned,
+    ServerConnection, SignatureScheme, StreamOwned, SupportedCipherSuite, SupportedProtocolVersion,
 };
 use sunspec_kit::{Device, DeviceError, Image, Model, PowerLimit, Quantity, StepOutcome};
 
@@ -175,6 +178,27 @@ fn inverter() -> Image {
 
 /// A device on loopback speaking Modbus/TCP Security with `pki`'s device certificate.
 fn secure_device(pki: &Pki) -> (SocketAddr, Arc<Mutex<usize>>) {
+    secure_device_with(pki, ServerConfig::builder())
+}
+
+/// A constrained device: one protocol version, only the AES-128-GCM suite Secure SunSpec
+/// requires for it (§3.1; rustls has no CCM suites), records of at most 512 bytes
+/// (SunSpecTCP-59, -60).
+fn constrained_device(
+    pki: &Pki,
+    version: &'static SupportedProtocolVersion,
+    suite: SupportedCipherSuite,
+) -> SocketAddr {
+    let provider = CryptoProvider { cipher_suites: vec![suite], ..default_provider() };
+    let builder =
+        ServerConfig::builder_with_provider(Arc::new(provider)).with_protocol_versions(&[version]).unwrap();
+    secure_device_with(pki, builder).0
+}
+
+fn secure_device_with(
+    pki: &Pki,
+    builder: rustls::ConfigBuilder<ServerConfig, rustls::WantsVerifier>,
+) -> (SocketAddr, Arc<Mutex<usize>>) {
     let role = Arc::new(Mutex::new(None));
     let requests = Arc::new(Mutex::new(0));
     let verifier = RoleVerifier {
@@ -182,12 +206,10 @@ fn secure_device(pki: &Pki) -> (SocketAddr, Arc<Mutex<usize>>) {
         role: Arc::clone(&role),
     };
     let (chain, key) = (pki.device.0.clone(), pki.device.1.clone_key());
-    let config = Arc::new(
-        ServerConfig::builder()
-            .with_client_cert_verifier(Arc::new(verifier))
-            .with_single_cert(chain, key)
-            .unwrap(),
-    );
+    let mut config =
+        builder.with_client_cert_verifier(Arc::new(verifier)).with_single_cert(chain, key).unwrap();
+    config.max_fragment_size = Some(512);
+    let config = Arc::new(config);
     let server = TcpServer::bind("127.0.0.1:0").unwrap();
     let addr = server.local_addr().unwrap();
     let sim = Arc::new(Mutex::new(SecureSim { image: inverter(), role, requests: Arc::clone(&requests) }));
@@ -208,12 +230,12 @@ fn opener(
     addr: SocketAddr,
 ) -> impl FnMut() -> io::Result<StreamOwned<ClientConnection, TcpStream>> + Send + 'static {
     let (chain, key) = (pki.controller.0.clone(), pki.controller.1.clone_key());
-    let config = Arc::new(
-        ClientConfig::builder()
-            .with_root_certificates(roots(trusted_ca))
-            .with_client_auth_cert(chain, key)
-            .unwrap(),
-    );
+    let mut config = ClientConfig::builder()
+        .with_root_certificates(roots(trusted_ca))
+        .with_client_auth_cert(chain, key)
+        .unwrap();
+    config.max_fragment_size = Some(512); // records a constrained device accepts (SunSpecTCP-59)
+    let config = Arc::new(config);
     move || {
         let tcp = TcpStream::connect(addr)?;
         tcp.set_nodelay(true)?;
@@ -269,4 +291,24 @@ fn a_device_certificate_from_another_ca_is_not_trusted() {
 
     assert!(matches!(device.discover(), Err(DeviceError::Transport(_))));
     assert_eq!(*requests.lock().unwrap(), 0, "no request reached the device");
+}
+
+#[test]
+fn a_constrained_device_works_on_the_required_gcm_suites_with_512_byte_records() {
+    let pki = pki("GridServiceSunSpec");
+    for (version, suite) in [
+        (&TLS12, cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256),
+        (&TLS13, cipher_suite::TLS13_AES_128_GCM_SHA256),
+    ] {
+        let addr = constrained_device(&pki, version, suite);
+        let mut device = Device::new(TcpClient::connect_with(opener(&pki.ca, &pki, addr), 1).unwrap());
+
+        // Discovery reads up to 125 registers at once: a reply of 259 bytes fits one record.
+        let inventory = device.discover().unwrap();
+        assert!(inventory.is_complete(), "{inventory}");
+        let report = device.control(&inventory, &PowerLimit::percent(60.0)).unwrap();
+        assert!(report.is_verified(), "{report}");
+        let negotiated = device.transport().get_ref().conn.negotiated_cipher_suite();
+        assert_eq!(negotiated.map(|s| s.suite()), Some(suite.suite()));
+    }
 }

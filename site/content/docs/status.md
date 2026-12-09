@@ -16,7 +16,7 @@ Until 1.0, a minor version may change the API; the changelog says how.
 | Values | exact `Decimal`, enum and bitfield symbols, text, addresses; `Quantity` across model families; `Identity` from model 1 |
 | Controls | `PowerLimit` (704, 123), `PowerSetpoint` (704), `Release`; plans of any writable points, checked, ordered, `sync` groups written whole |
 | Transport | the `Transport` trait; `Device` with chunked reads, step-by-step writes without retries, verification by re-read; `Image` as a simulated device; modbus-kit 0.3 behind the `modbus-kit` feature: TCP, TLS, gateways, RTU |
-| Secure SunSpec Modbus | mutual TLS with role certificates over modbus-kit and your TLS stream; exception 01 reported as a possible role refusal |
+| Secure SunSpec Modbus | mutual TLS with role certificates over modbus-kit and your TLS stream; tested on the GCM suites of Secure SunSpec §3.1 with 512-byte records; exception 01 reported as a possible role refusal |
 | Targets | `no_std` + `alloc`, MSRV 1.85, `unsafe` forbidden, no dependencies without features |
 
 ## How it is tested

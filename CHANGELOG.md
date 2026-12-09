@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (2026-12-09)
+
+- Requires modbus-kit 0.3.1.
+- Secure SunSpec Modbus: tested against a device restricted to the GCM suites rustls
+  offers (TLS 1.2 `ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`, TLS 1.3 `AES_128_GCM_SHA256`)
+  and 512-byte records; the transports guide covers suites and record size.
+
 ## 0.1.0 (2026-12-09)
 
 The first release with an API; it replaces the 0.0.1 placeholder.

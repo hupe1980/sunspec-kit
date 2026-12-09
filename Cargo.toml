@@ -1,6 +1,6 @@
 [package]
 name = "sunspec-kit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.85"
 description = "SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and DER controls for inverters, batteries and meters"
@@ -19,7 +19,7 @@ modbus-kit = ["dep:modbus-kit"]
 
 # The core has no dependencies: `core` and `alloc` only.
 [dependencies]
-modbus-kit = { version = "0.3", optional = true }
+modbus-kit = { version = "0.3.1", optional = true }
 
 [dev-dependencies]
 # The generator (tests/generate.rs) and the reference comparison read JSON.

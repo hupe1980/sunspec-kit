@@ -286,9 +286,9 @@ checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
 name = "modbus-kit"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3603cf815caf875afab02967ab6aa4adc703a314cb7c94e59e443017a698db8"
+checksum = "dd8cbc34eacf6b8cfc023cbb3da3928f79dbc7a1e039dd584b6158ad7af429b0"
 
 [[package]]
 name = "nom"
@@ -597,7 +597,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "sunspec-kit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "modbus-kit",
  "proptest",
