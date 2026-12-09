@@ -1,0 +1,30 @@
+[package]
+name = "sunspec-kit"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+description = "SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and DER controls for inverters, batteries and meters"
+documentation = "https://docs.rs/sunspec-kit"
+homepage = "https://hupe1980.github.io/sunspec-kit/"
+repository = "https://github.com/hupe1980/sunspec-kit"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+keywords = ["sunspec", "modbus", "inverter", "solar", "der"]
+categories = ["network-programming", "embedded", "hardware-support"]
+include = ["/src", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+[dependencies]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
