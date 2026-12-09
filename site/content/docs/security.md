@@ -26,7 +26,10 @@ your writes change. sunspec-kit is built for both.
 - **Checked plans.** Every value is checked against the point's type, range, scale factor
   and access before anything is sent; nothing is sent if any point is refused.
 - **Verified by re-read**, including the scale factors the encoding used and the model
-  at the address.
+  at the address. A curve is verified only once the device reports it adopted and the
+  active curve holds it; acknowledged writes to a stored curve are not enough.
+- **Adoption changes only what you set.** Settings of a curve you do not give are copied
+  from the active curve, never left to stale contents of the stored slot.
 - **No retries.** A write that got no answer is `Indeterminate`: it may have been applied.
   Read the device before acting again; a blind retry can apply a setting twice or apply a
   stale one late.

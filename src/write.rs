@@ -80,6 +80,10 @@ pub struct Plan {
     address: u16,
     steps: Vec<Step>,
     scales: Vec<ScaleUsed>,
+    /// Registers a re-read must show besides those written, e.g. an adopted curve.
+    expect: Vec<Expect>,
+    /// The point reporting an adoption's result: `COMPLETED` (1), `IN_PROGRESS` (0), `FAILED` (2).
+    adoption: Option<(String, u16)>,
 }
 
 /// One write request: contiguous registers from `address`.
@@ -88,6 +92,10 @@ pub struct Step {
     address: u16,
     words: Vec<u16>,
     written: Vec<Written>,
+    /// The sync group instance the step writes whole, if any.
+    sync: Option<usize>,
+    /// A request the device acts on and may reset (an adopt request): not compared on re-read.
+    command: bool,
 }
 
 /// A point a step sets, and the value the device will hold.
@@ -101,6 +109,23 @@ pub struct Written {
     pub words: Vec<u16>,
     /// The value as the device will report it: the rounded number, the symbol, the text.
     pub value: String,
+}
+
+/// Where a planned point's registers come from.
+#[derive(Clone)]
+pub(crate) enum Source<'a> {
+    /// A value to encode with the point's checks.
+    Set(Input<'a>),
+    /// Registers copied as they are (from the active curve), and how the device shows them.
+    Keep(Vec<u16>, String),
+}
+
+/// Registers a re-read must show that the plan does not write itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Expect {
+    pub(crate) path: String,
+    pub(crate) address: u16,
+    pub(crate) words: Vec<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +150,12 @@ impl Step {
     pub fn written(&self) -> &[Written] {
         &self.written
     }
+
+    /// Whether the step is a request the device acts on, such as adopting a curve: its
+    /// register is not compared on re-read, because the device may reset it.
+    pub const fn is_command(&self) -> bool {
+        self.command
+    }
 }
 
 impl Plan {
@@ -141,6 +172,21 @@ impl Plan {
     /// The writes, in the order they must be sent.
     pub fn steps(&self) -> &[Step] {
         &self.steps
+    }
+
+    /// Mark every step a command: sent, never compared on re-read.
+    pub(crate) fn into_command(mut self) -> Self {
+        for s in &mut self.steps {
+            s.command = true;
+        }
+        self
+    }
+
+    /// Require a re-read to show `expect`, and the adoption result at `result` COMPLETED.
+    pub(crate) fn expecting(mut self, expect: Vec<Expect>, result: Option<(String, u16)>) -> Self {
+        self.expect.extend(expect);
+        self.adoption = result.or(self.adoption);
+        self
     }
 
     /// Append another plan for the same model instance.
@@ -162,6 +208,8 @@ impl Plan {
                 self.scales.push(s);
             }
         }
+        self.expect.extend(next.expect);
+        self.adoption = self.adoption.or(next.adoption);
         Ok(self)
     }
 
@@ -182,13 +230,32 @@ impl Plan {
             reread.words().get(offset..offset + n).map(<[u16]>::to_vec).unwrap_or_default()
         };
         let mut mismatches = Vec::new();
+        if let Some((path, address)) = &self.adoption {
+            match at(*address, 1).as_slice() {
+                [1] => {}
+                [0] => return Verification::Pending { path: path.clone() },
+                observed => {
+                    mismatches.push(Mismatch {
+                        path: path.clone(),
+                        planned: vec![1],
+                        observed: observed.to_vec(),
+                    });
+                }
+            }
+        }
+        for e in &self.expect {
+            let observed = at(e.address, e.words.len());
+            if observed != e.words {
+                mismatches.push(Mismatch { path: e.path.clone(), planned: e.words.clone(), observed });
+            }
+        }
         for s in &self.scales {
             let observed = at(s.address, 1);
             if observed != [s.raw] {
                 mismatches.push(Mismatch { path: s.path.clone(), planned: vec![s.raw], observed });
             }
         }
-        for w in self.steps.iter().flat_map(|s| &s.written) {
+        for w in self.steps.iter().filter(|s| !s.command).flat_map(|s| &s.written) {
             let observed = at(w.address, w.words.len());
             if observed != w.words {
                 mismatches.push(Mismatch { path: w.path.clone(), planned: w.words.clone(), observed });
@@ -217,6 +284,12 @@ pub enum Verification {
     Verified,
     /// Some do not.
     Mismatch(Vec<Mismatch>),
+    /// The device is still adopting the settings (its result point reads `IN_PROGRESS`): verify
+    /// again later with [`Device::verify`](crate::Device::verify).
+    Pending {
+        /// The result point.
+        path: String,
+    },
     /// The re-read is another model or another instance: `(id, address)` expected and found.
     WrongModel {
         /// The plan's model.
@@ -255,6 +328,7 @@ impl fmt::Display for Verification {
                 }
                 Ok(())
             }
+            Self::Pending { path } => write!(f, "pending: {path} reads IN_PROGRESS, verify again later"),
             Self::WrongModel { expected, found } => write!(
                 f,
                 "the re-read is model {} at {}, the plan is for model {} at {}",
@@ -294,31 +368,63 @@ impl Model {
         &self,
         points: impl IntoIterator<Item = (&'p str, Input<'a>)>,
     ) -> Result<Plan, Error> {
-        let mut plan =
-            Plan { model: self.id(), address: self.address(), steps: Vec::new(), scales: Vec::new() };
-        for (path, input) in points {
+        self.plan_sources(points.into_iter().map(|(p, i)| (p, Source::Set(i))))
+    }
+
+    pub(crate) fn plan_sources<'a, 'p>(
+        &self,
+        points: impl IntoIterator<Item = (&'p str, Source<'a>)>,
+    ) -> Result<Plan, Error> {
+        let mut plan = Plan {
+            model: self.id(),
+            address: self.address(),
+            steps: Vec::new(),
+            scales: Vec::new(),
+            expect: Vec::new(),
+            adoption: None,
+        };
+        for (path, source) in points {
             let point = self.point(path)?;
             if !point.def().writable {
                 return Err(Error::ReadOnly { model: self.id(), point: point.path() });
             }
-            let (exponent, scale) = scale_of(&point)?;
-            if let Some(s) = scale.filter(|s| !plan.scales.contains(s)) {
-                plan.scales.push(s);
-            }
-            let (words, value) = encode(self.id(), &point, input, exponent)?;
+            let (words, value) = match source {
+                Source::Set(input) => {
+                    let (exponent, scale) = scale_of(&point)?;
+                    if let Some(s) = scale.filter(|s| !plan.scales.contains(s)) {
+                        plan.scales.push(s);
+                    }
+                    encode(self.id(), &point, input, exponent)?
+                }
+                Source::Keep(words, shown) if words.len() == usize::from(point.def().size) => (words, shown),
+                Source::Keep(..) => return Err(absent(self, &point)),
+            };
             let written = Written { path: point.path(), address: point.address(), words, value };
-            let group = point.group().filter(|g| g.def().sync);
+            // The outermost sync group around the point: a nested sync group is part of it,
+            // and the whole is written in one request (§4.1.2).
+            let mut group = None;
+            let mut at = point.group();
+            while let Some(g) = at {
+                if g.def().sync {
+                    group = Some(g);
+                }
+                at = g.parent();
+            }
             match group {
                 Some(g) => {
                     let start = g.address();
-                    let existing = plan.steps.iter_mut().find(|s| {
-                        s.address == start && s.written.iter().any(|w| w.path.starts_with(&g.path()))
-                    });
+                    let existing = plan.steps.iter_mut().find(|s| s.sync == Some(g.instance()));
                     let step = if let Some(s) = existing {
                         s
                     } else {
-                        let words = g.raw().map(<[u16]>::to_vec).unwrap_or_default();
-                        plan.steps.push(Step { address: start, words, written: Vec::new() });
+                        let words = g.span().map(<[u16]>::to_vec).unwrap_or_default();
+                        plan.steps.push(Step {
+                            address: start,
+                            words,
+                            written: Vec::new(),
+                            sync: Some(g.instance()),
+                            command: false,
+                        });
                         plan.steps.last_mut().ok_or_else(|| absent(self, &point))?
                     };
                     let offset = usize::from(written.address.wrapping_sub(start));
@@ -334,9 +440,27 @@ impl Model {
                     address: written.address,
                     words: written.words.clone(),
                     written: vec![written],
+                    sync: None,
+                    command: false,
                 }),
             }
         }
+        // Consecutive steps over contiguous registers go in one request: the registers ascend
+        // in the order the steps were planned, so the order is kept with fewer round trips.
+        let mut merged: Vec<Step> = Vec::with_capacity(plan.steps.len());
+        for step in plan.steps {
+            match merged.last_mut() {
+                Some(prev)
+                    if usize::from(step.address) == usize::from(prev.address) + prev.words.len()
+                        && prev.words.len() + step.words.len() <= MAX_WRITE =>
+                {
+                    prev.words.extend_from_slice(&step.words);
+                    prev.written.extend(step.written);
+                }
+                _ => merged.push(step),
+            }
+        }
+        plan.steps = merged;
         if let Some(s) = plan.steps.iter().find(|s| s.words.len() > MAX_WRITE) {
             return Err(Error::Unrepresentable {
                 model: self.id(),

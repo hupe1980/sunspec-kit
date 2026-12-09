@@ -9,11 +9,9 @@ fn der(sf: i32) -> Model {
     m
 }
 
+/// Every point the plan writes, in the order it is sent.
 fn order(plan: &sunspec_kit::Plan) -> Vec<String> {
-    plan.steps()
-        .iter()
-        .map(|s| s.written().iter().map(|w| w.path.clone()).collect::<Vec<_>>().join("+"))
-        .collect()
+    plan.steps().iter().flat_map(sunspec_kit::Step::written).map(|w| w.path.clone()).collect()
 }
 
 #[test]
@@ -34,6 +32,7 @@ fn a_reversion_value_comes_before_the_reversion_time() {
         order(&plan),
         ["WMaxLimPct", "WMaxLimPctRvrt", "WMaxLimPctEnaRvrt", "WMaxLimPctRvrtTms", "WMaxLimPctEna"]
     );
+    assert_eq!(plan.steps()[0].written().len(), 4); // contiguous: one request, planned order
 }
 
 #[test]
@@ -113,7 +112,8 @@ fn a_sync_group_is_written_whole_in_one_step() {
 fn a_setpoint_selects_watts_mode_first() {
     let plan = PowerSetpoint::watts(-2500.0).revert_after(30).plan(&der(0)).unwrap();
     assert_eq!(order(&plan), ["WSetMod", "WSet", "WSetRvrtTms", "WSetEna"]);
-    assert_eq!(plan.steps()[1].words(), [0xFFFF, 0xF63C]);
+    // WSetMod and WSet are contiguous: one request, mode first.
+    assert_eq!(plan.steps()[0].words(), [1, 0xFFFF, 0xF63C]); // WATTS, then -2500
 }
 
 #[test]

@@ -366,6 +366,16 @@ impl<'m> Group<'m> {
         model.instances.get(inst).map(|node| Self { model, inst, node })
     }
 
+    /// The enclosing group instance, `None` for the model's top level.
+    pub(crate) fn parent(&self) -> Option<Self> {
+        self.node.parent.and_then(|p| Self::at(self.model, p))
+    }
+
+    /// The instance's position in the model's layout: equal for the same instance.
+    pub(crate) const fn instance(&self) -> usize {
+        self.inst
+    }
+
     /// The group's name.
     pub fn name(&self) -> &'static str {
         self.inst().def.name
@@ -447,9 +457,26 @@ impl<'m> Group<'m> {
         u16::try_from(usize::from(self.model.address) + self.node.offset).unwrap_or(u16::MAX)
     }
 
-    /// The instance's registers.
+    /// The instance's own registers, without its nested groups.
     pub fn raw(&self) -> Option<&'m [u16]> {
         self.model.words.get(self.node.offset..self.node.offset + static_size(self.node.def))
+    }
+
+    /// The instance's registers with every nested group's: what writing it whole writes.
+    pub(crate) fn span(&self) -> Option<&'m [u16]> {
+        let start = self.node.offset;
+        let mut end = start + static_size(self.node.def);
+        for inst in &self.model.instances {
+            let mut up = inst.parent;
+            while let Some(p) = up {
+                if p == self.inst {
+                    end = end.max(inst.offset + static_size(inst.def));
+                    break;
+                }
+                up = self.model.instances.get(p).and_then(|i| i.parent);
+            }
+        }
+        self.model.words.get(start..end)
     }
 
     /// The group's own points, in register order.

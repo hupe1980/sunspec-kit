@@ -19,11 +19,11 @@ use alloc::vec::Vec;
 /// A typed control: which models it uses, and how it becomes a [`Plan`].
 pub trait Control {
     /// The control's name, for errors.
-    const NAME: &'static str;
+    fn name(&self) -> &'static str;
     /// The models it can use, in order of preference.
-    const MODELS: &'static [u16];
+    fn models(&self) -> &'static [u16];
 
-    /// The plan for one model instance, which must be one of [`MODELS`](Self::MODELS).
+    /// The plan for one model instance, which must be one of [`models`](Self::models).
     ///
     /// # Errors
     ///
@@ -83,13 +83,18 @@ fn percent(model: &Model, point: &str, value: f64) -> Result<(), Error> {
     }
 }
 
-fn unsupported<C: Control>() -> Error {
-    Error::Unsupported { control: C::NAME, models: C::MODELS }
+pub(crate) fn unsupported(control: &impl Control) -> Error {
+    Error::Unsupported { control: control.name(), models: control.models() }
 }
 
 impl Control for PowerLimit {
-    const NAME: &'static str = "a power limit";
-    const MODELS: &'static [u16] = &[704, 123];
+    fn name(&self) -> &'static str {
+        "a power limit"
+    }
+
+    fn models(&self) -> &'static [u16] {
+        &[704, 123]
+    }
 
     fn plan(&self, model: &Model) -> Result<Plan, Error> {
         percent(model, "WMaxLimPct", self.percent)?;
@@ -121,7 +126,7 @@ impl Control for PowerLimit {
                 }
                 steps.push(("WMaxLim_Ena", "ENABLED".into()));
             }
-            _ => return Err(unsupported::<Self>()),
+            _ => return Err(unsupported(self)),
         }
         model.plan(steps)
     }
@@ -158,12 +163,17 @@ impl PowerSetpoint {
 }
 
 impl Control for PowerSetpoint {
-    const NAME: &'static str = "an active power setpoint";
-    const MODELS: &'static [u16] = &[704];
+    fn name(&self) -> &'static str {
+        "an active power setpoint"
+    }
+
+    fn models(&self) -> &'static [u16] {
+        &[704]
+    }
 
     fn plan(&self, model: &Model) -> Result<Plan, Error> {
         if model.id() != 704 {
-            return Err(unsupported::<Self>());
+            return Err(unsupported(self));
         }
         let mut steps: Vec<(&str, Input<'_>)> =
             alloc::vec![("WSetMod", "WATTS".into()), ("WSet", self.watts.into())];
@@ -180,6 +190,9 @@ impl Control for PowerSetpoint {
 }
 
 /// Disable a control function: the device returns to its own behaviour.
+///
+/// Trip curves (707–710) have no release: they are protection settings, changed by adopting
+/// another curve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Release {
@@ -187,19 +200,46 @@ pub enum Release {
     PowerLimit,
     /// The active power setpoint (704 `WSetEna`).
     PowerSetpoint,
+    /// Volt-var (705 `Ena`).
+    VoltVar,
+    /// Volt-watt (706 `Ena`).
+    VoltWatt,
+    /// Frequency droop (711 `Ena`).
+    FrequencyDroop,
+    /// Watt-var (712 `Ena`).
+    WattVar,
+    /// The charge and discharge limits (124 `StorCtl_Mod` = 0).
+    StorageLimit,
 }
 
 impl Control for Release {
-    const NAME: &'static str = "a release";
-    const MODELS: &'static [u16] = &[704, 123];
+    fn name(&self) -> &'static str {
+        "a release"
+    }
+
+    fn models(&self) -> &'static [u16] {
+        match self {
+            Self::PowerLimit => &[704, 123],
+            Self::PowerSetpoint => &[704],
+            Self::VoltVar => &[705],
+            Self::VoltWatt => &[706],
+            Self::FrequencyDroop => &[711],
+            Self::WattVar => &[712],
+            Self::StorageLimit => &[124],
+        }
+    }
 
     fn plan(&self, model: &Model) -> Result<Plan, Error> {
-        let point = match (self, model.id()) {
-            (Self::PowerLimit, 704) => "WMaxLimPctEna",
-            (Self::PowerLimit, 123) => "WMaxLim_Ena",
-            (Self::PowerSetpoint, 704) => "WSetEna",
-            _ => return Err(unsupported::<Self>()),
-        };
-        model.write(point, "DISABLED")
+        match (self, model.id()) {
+            (Self::PowerLimit, 704) => model.write("WMaxLimPctEna", "DISABLED"),
+            (Self::PowerLimit, 123) => model.write("WMaxLim_Ena", "DISABLED"),
+            (Self::PowerSetpoint, 704) => model.write("WSetEna", "DISABLED"),
+            (Self::VoltVar, 705)
+            | (Self::VoltWatt, 706)
+            | (Self::FrequencyDroop, 711)
+            | (Self::WattVar, 712) => model.write("Ena", "DISABLED"),
+            (Self::StorageLimit, 124) => model.write("StorCtl_Mod", 0u32),
+            _ => Err(unsupported(self)),
+        }
     }
 }

@@ -2,7 +2,7 @@
 
 > SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls for inverters, batteries and meters. no_std + alloc, MIT OR Apache-2.0.
 
-All 112 models of the SunSpec Alliance's published definitions are built in. A point is decoded with its scale factor and not-implemented value applied, or refused with an error naming the model, point and address. Controls (PowerLimit, PowerSetpoint, Release, or plans of any writable points) are checked before sending, written in the order the DER specification requires, and verified by re-read. A `Transport` trait connects any Modbus client; the `modbus-kit` feature adds TCP, TLS (Secure SunSpec Modbus, port 802, role certificates), gateways and RTU.
+All 112 models of the SunSpec Alliance's published definitions are built in. A point is decoded with its scale factor and not-implemented value applied, or refused with an error naming the model, point and address. Controls (PowerLimit, PowerSetpoint, curves for volt-var, volt-watt, watt-var and trips with verified adoption, FrequencyDroop, StorageLimit, BatteryReserve, Release, or plans of any writable points) are checked before sending, written in the order the DER specification requires, and verified by re-read. A `Transport` trait connects any Modbus client; the `modbus-kit` feature adds TCP, TLS (Secure SunSpec Modbus, port 802, role certificates), gateways and RTU.
 
 ## Docs
 
@@ -10,7 +10,7 @@ All 112 models of the SunSpec Alliance's published definitions are built in. A p
 - [Getting started](https://hupe1980.github.io/sunspec-kit/docs/getting-started/): read a device, decode a value, curtail an inverter
 - [Discovery](https://hupe1980.github.io/sunspec-kit/docs/discovery/): the SunS marker, the model chain, driving discovery from your own client
 - [Decoding](https://hupe1980.github.io/sunspec-kit/docs/decoding/): paths, values, scale factors, not-implemented values, warnings
-- [Controls](https://hupe1980.github.io/sunspec-kit/docs/controls/): checked, ordered writes, indeterminate outcomes, verification
+- [Controls](https://hupe1980.github.io/sunspec-kit/docs/controls/): power limits, curves (705–712) with adoption verified, frequency droop, battery limits and reserve (124, 802); checked, ordered writes, indeterminate outcomes, verification
 - [Transports](https://hupe1980.github.io/sunspec-kit/docs/transports/): modbus-kit, Secure SunSpec Modbus with rustls, the Transport trait, async, embedded, simulated devices
 - [Security](https://hupe1980.github.io/sunspec-kit/docs/security/): guarantees on hostile input and before writes; Secure SunSpec Modbus
 - [Compared](https://hupe1980.github.io/sunspec-kit/docs/comparison/): next to the sunspec crate and pysunspec2

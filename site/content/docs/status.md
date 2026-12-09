@@ -14,7 +14,7 @@ Until 1.0, a minor version may change the API; the changelog says how.
 | Models | all 112 models of the SunSpec Alliance's published definitions, `sunspec/models` at commit `90b4a331` (2026-08-20) |
 | Decoding | every point type; scale factors from the enclosing groups; not-implemented values and out-of-range values refused; repeating and nested groups; tolerant of lengths and counts that disagree, with warnings |
 | Values | exact `Decimal`, enum and bitfield symbols, text, addresses; `Quantity` across model families; `Identity` from model 1 |
-| Controls | `PowerLimit` (704, 123), `PowerSetpoint` (704), `Release`; plans of any writable points, checked, ordered, `sync` groups written whole |
+| Controls | `PowerLimit` (704, 123), `PowerSetpoint` (704); `Curve` for volt-var (705), volt-watt (706), watt-var (712) and trips (707–710), `FrequencyDroop` (711), adopted and verified; `StorageLimit` (124), `BatteryReserve` (802, 124); `Release`; plans of any writable points, checked, ordered, contiguous registers in one request, `sync` groups written whole |
 | Transport | the `Transport` trait; `Device` with chunked reads, step-by-step writes without retries, verification by re-read; `Image` as a simulated device; modbus-kit 0.3 behind the `modbus-kit` feature: TCP, TLS, gateways, RTU |
 | Secure SunSpec Modbus | mutual TLS with role certificates over modbus-kit and your TLS stream; tested on the GCM suites of Secure SunSpec §3.1 with 512-byte records; exception 01 reported as a possible role refusal |
 | Targets | `no_std` + `alloc`, MSRV 1.85, `unsafe` forbidden, no dependencies without features |
@@ -26,6 +26,9 @@ Until 1.0, a minor version may change the API; the changelog says how.
   scale-factor range, string padding, lengths that disagree.
 - Property tests: arbitrary register images never panic, and the work stays bounded.
 - Every writable point of every model planned, applied and decoded back.
+- Every curve model and frequency droop against a simulated device that adopts, reports
+  adoption in progress, fails it, or resets the request; every refusal of a curve and a
+  storage control.
 - The device loop against a scripted transport (timeouts, refusals, chunking), over real
   Modbus TCP to a modbus-kit server, and over mutual TLS with role certificates to a device
   that authorizes by role (rustls; a device certificate from an untrusted CA is refused

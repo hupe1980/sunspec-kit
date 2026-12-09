@@ -1,20 +1,27 @@
 +++
 title = "Controls"
-description = "Curtail, set and release DER functions with checked, ordered register writes, read back and verified; what an indeterminate outcome means and how to plan writes of your own."
+description = "Curtail, set curves and limit batteries with checked, ordered register writes, read back and verified: power limits, volt-var and other curves, frequency droop, storage limits and reserve."
 weight = 40
 +++
 
 A control is a few register writes in the right order. sunspec-kit builds them as a
-**plan** that is checked before anything is sent, sends them one step at a time, and
-reads the model back to verify.
+**plan** that is checked before anything is sent, sends them in order, and reads the model
+back to verify.
 
 ## Typed controls
 
 | Control | Models | Writes, in order |
 |---|---|---|
-| `PowerLimit::percent(p)` | 704, then 123 | `WMaxLimPct`, reversion settings, `WMaxLimPctRvrtTms`, `WMaxLimPctEna` |
-| `PowerSetpoint::watts(w)` | 704 | `WSetMod`, `WSet`, reversion settings, `WSetRvrtTms`, `WSetEna` |
-| `Release::PowerLimit`, `Release::PowerSetpoint` | 704 (123 for the limit) | the enable, `DISABLED` |
+| `PowerLimit::percent(p)` | 704, then 123 | `WMaxLimPct`, reversion settings, `WMaxLimPctEna` |
+| `PowerSetpoint::watts(w)` | 704 | `WSetMod`, `WSet`, reversion settings, `WSetEna`; negative charges a battery |
+| `Curve::volt_var(points)` | 705 | stored curve 2, `AdptCrvReq`, `Ena` |
+| `Curve::volt_watt(points)` | 706 | as volt-var |
+| `Curve::watt_var(points)` | 712 | as volt-var |
+| `Curve::trip(trip, kind, points)` | 707–710 | stored curve set 2, `AdptCrvReq`, `Ena` |
+| `FrequencyDroop::symmetric(db, k, t)` | 711 | stored control 2, `AdptCtlReq`, `Ena` |
+| `StorageLimit::charge(p)`, `::discharge(p)` | 124 | `InWRte`, `OutWRte`, `InOutWRte_RvrtTms`, `StorCtl_Mod` |
+| `BatteryReserve::between(min, max)`, `::min(p)` | 802, then 124 | `SoCRsvMin`, `SocRsvMax` (124: `MinRsvPct`) |
+| `Release::…` | per function | the enable, `DISABLED` (124: `StorCtl_Mod` = 0) |
 
 ```rust
 use sunspec_kit::{PowerLimit, Release};
@@ -33,9 +40,79 @@ away; renewing the control restarts the timer.
 The SunSpec DER Information Model Specification v1.2 says that a setting written while its
 function is disabled has no effect, and that once enabled, changes apply without enabling
 again (§3.3); any setting update or re-enable restarts the reversion timer (§3.2). So a
-control writes its setpoint, then its reversion settings, then the enable last. Model 704
-places the enable before the setpoint, so one write of the whole range would enable first;
-each step is its own request instead.
+control writes its settings, then its reversion settings, then the enable last. Steps over
+contiguous registers go in one request, in the same order; model 704 places each enable
+before its setpoint, so the enable is always a request of its own.
+
+## Curves
+
+A curve function (volt-var, volt-watt, watt-var, the trip curves) stores several curves.
+Curve 1 is the active one and read-only. To change it, a client writes a stored curve and
+asks the device to adopt it: the index "SHALL be greater than one (1)" and adopting copies
+that curve "to the active curve settings" (DER Information Model Specification v1.0.1,
+curve management). Frequency droop (711) stores controls the same way.
+
+```rust
+use sunspec_kit::Curve;
+
+// IEEE 1547-2018 category B volt-var: volts in % of nominal, vars in % of VAMax.
+let curve = Curve::volt_var(&[(92.0, 44.0), (98.0, 0.0), (102.0, 0.0), (108.0, -44.0)])
+    .response_time(5.0)
+    .revert_after(3600);
+let report = device.control(&inventory, &curve)?;
+```
+
+The plan writes stored curve 2 (`.slot(n)` picks another), then the reversion settings,
+`AdptCrvReq` and `Ena`. Every writable setting of the curve that you do not set is copied
+from the active curve, so adopting changes only what you asked; registers are copied as
+they are, and a value the device reports as not implemented is left alone.
+
+The plan is refused, before anything is sent, when the curve has no points or more than the
+device supports (`NPt`), when x does not strictly increase (volt-var, volt-watt, watt-var),
+when the slot is 1, beyond `NCrv`, or read-only, and for any value the point encodings
+cannot hold. `relative_to(Reference::VarMax)` changes what y is a percentage of.
+
+A trip model (707 low voltage, 708 high voltage, 709 low frequency, 710 high frequency)
+holds must-trip, may-trip and momentary-cessation curves as one set. `Curve::trip` changes
+one of them; the set's other two are copied from the active set. Trip curves are protection
+settings: a Secure SunSpec device may refuse them for the `GridServiceSunSpec` role with
+exception 01, and `Release` has no trip variant.
+
+**Verification of an adoption.** The re-read must show `AdptCrvRslt` = `COMPLETED` and the
+active curve holding every planned register. `AdptCrvReq` is not compared: a device may
+reset it. While the device reports `IN_PROGRESS`, the report is pending:
+
+```rust
+let plan = curve.plan(&device.read(found)?)?;
+let report = device.apply(&plan);
+if report.is_pending() {
+    // later, without writing again:
+    let verification = device.verify(&plan)?;
+}
+```
+
+`FAILED` is a mismatch naming `AdptCrvRslt`: the device rejected the curve.
+
+## Storage
+
+Charging and discharging at a set power is `PowerSetpoint` on model 704, negative to
+charge. Many batteries publish the older storage model 124 instead, which limits the rates:
+
+```rust
+use sunspec_kit::{BatteryReserve, StorageLimit};
+
+// Charge at up to 50 %, discharge at up to 100 % of the maximum rates, for 15 minutes.
+let limit = StorageLimit::charge(50.0).with_discharge(100.0).revert_after(900);
+let report = device.control(&inventory, &limit)?;
+
+// Keep 20..90 % state of charge (model 802; model 124 takes a minimum only).
+let report = device.control(&inventory, &BatteryReserve::between(20.0, 90.0))?;
+```
+
+`StorCtl_Mod` is written last and enables only the limits set: CHARGE for a charge limit,
+DISCHARGE for a discharge limit. Rates are −100..=100 %; a negative rate is the vendor's to
+define (forced charging or discharging, on some devices). A reserve on model 802 is refused
+outside the battery's own `SoCMin`..`SoCMax`.
 
 ## Checked before sending
 
@@ -63,9 +140,10 @@ acknowledged. Nothing is retried. The `Report` holds one outcome per step:
 | `NotSent` | an earlier step did not succeed |
 
 When every step is acknowledged, the model is read again and compared with the plan:
-`Verified`, `Mismatch` (each point with what was planned and what was read), or
-`WrongModel` when the device's map changed. `report.is_verified()` is the one check most
-code needs; `report.is_indeterminate()` means: read the device before acting again.
+`Verified`, `Mismatch` (each point with what was planned and what was read), `Pending`
+(an adoption in progress), or `WrongModel` when the device's map changed.
+`report.is_verified()` is the one check most code needs; `report.is_indeterminate()` means:
+read the device before acting again.
 
 The re-read follows the write directly: the specification expects a device to reflect a
 successful write within 1000 ms (DIM v1.2 §6.5). Verified means the registers agree, and
@@ -81,20 +159,21 @@ exception 2, 3 or 4 (DIM v1.2 §6.6); the step's outcome is `Refused(code)`.
 Any writable point can be planned by path, with the same checks:
 
 ```rust
-let model = device.read(inventory.find(705).ok_or("no volt-var")?)?;
+let model = device.read(inventory.find(704).ok_or("no DER controls")?)?;
 let plan = model.plan([
-    ("Crv[0].Pt[0].V", 92.0.into()),
-    ("Crv[0].Pt[0].Var", 30.0.into()),
-    ("Ena", "ENABLED".into()),
+    ("PFWInj.PF", 0.95.into()),
+    ("PFWInj.Ext", "UNDER_EXCITED".into()),
+    ("PFWInjEna", "ENABLED".into()),
 ])?;
 print!("{plan}");
 let report = device.apply(&plan);
 ```
 
 Values are numbers (scaled with the point's scale factor), enum symbols by name (`"ENABLED"`),
-strings, or bits. The steps follow the order given; points in the same `sync` group
-instance (DIM v1.2 §4.1.2: read and written atomically) share one step that writes the whole group.
-A step is at most 123 registers (`MAX_WRITE`). `Plan::then` joins plans for the same model.
+strings, or bits. The steps follow the order given. Points in the same `sync` group
+instance (DIM v1.2 §4.1.2: read and written atomically) share one step that writes the
+whole group. A step is at most 123 registers (`MAX_WRITE`).
+`Plan::then` joins plans for the same model.
 
 `Model::apply(&plan)` applies a plan to a model in memory, which with `Image` makes a
 simulated device for testing a controller.

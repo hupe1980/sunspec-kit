@@ -15,7 +15,7 @@ sunspec-kit differs, as read on 2026-12-09 for the versions named.
 | Definitions | 2026-08-20, with the errata to models 122 and 64410 | the `sunspec/models` repository | bundled, 2025-06-13 |
 | Scale factors | applied, value exact as `Decimal` | the caller multiplies (`w as f32 * 10f32.powf(w_sf)`) | applied (`cvalue`) |
 | Not implemented | an error naming the point, for every type and range | `None` for optional points, the raw value for mandatory ones | `None` on exact marker values |
-| Controls | typed, ordered, checked plans, read back and verified | point writes | point writes |
+| Controls | typed, ordered, checked plans, read back and verified: power, curves 705–712 with adoption verified, storage 124/802 | point writes | point writes |
 | Invalid scale factor | refused | the caller's to check | applied |
 | Secure SunSpec Modbus (TLS, roles) | through modbus-kit with your TLS stream, tested end to end with role certificates | not built in; a custom client could provide it | built in: `tls=True` with CA, certificate and key files |
 

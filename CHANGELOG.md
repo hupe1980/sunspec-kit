@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 (2026-12-09)
+
+Breaking changes:
+
+- `Control` has `name(&self)` and `models(&self)` instead of the `NAME` and `MODELS`
+  constants: one control type can serve several models.
+- A plan writes consecutive steps over contiguous registers in one request, in the same
+  order: fewer round trips, and fewer `StepOutcome`s per report.
+
+Added:
+
+- `Curve`: volt-var (705), volt-watt (706), watt-var (712) and trip curves (707–710, with
+  `Trip` and `TripKind`). A stored curve is written, adopted and enabled; settings not given
+  are kept from the active curve; points, slots and read-only curves are checked first.
+- `FrequencyDroop` (711), adopted the same way.
+- `StorageLimit` (124 charge and discharge rates, reversion) and `BatteryReserve` (802 band
+  within `SoCMin`..`SoCMax`, 124 minimum).
+- `Release` for volt-var, volt-watt, watt-var, frequency droop and the storage limits.
+- Verification of an adoption: the result must read `COMPLETED` and the active curve hold the
+  planned registers; `Verification::Pending` while `IN_PROGRESS`, `Device::verify` to check
+  again, `Report::is_pending`, `Step::is_command`.
+
 ## 0.1.1 (2026-12-09)
 
 - Requires modbus-kit 0.3.1.

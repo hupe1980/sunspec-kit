@@ -71,8 +71,9 @@ points: a power limit, a power factor, a reactive power mode, voltage-watt curve
 models 701–714 follow IEEE 1547-2018 (SunSpec DER Information Model Specification v1.2,
 2024); the older 120–160 range covers earlier inverters. A control is a set of writes in a
 required order: values first, then the enable point, often with a revert timeout after which
-the device returns to its default. [Controls](@/docs/controls.md) shows how sunspec-kit
-checks, orders and verifies them.
+the device returns to its default. Curves are stored in numbered slots: curve 1 is the
+active one, and a client writes another and asks the device to adopt it.
+[Controls](@/docs/controls.md) shows how sunspec-kit checks, orders and verifies them.
 
 ## Secure SunSpec Modbus
 

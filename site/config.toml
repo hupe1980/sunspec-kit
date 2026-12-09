@@ -1,6 +1,6 @@
 base_url = "https://hupe1980.github.io/sunspec-kit"
 title = "sunspec-kit"
-description = "SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and DER controls for inverters, batteries and meters."
+description = "SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls (power limits, volt-var and other curves, battery limits) for inverters, batteries and meters."
 default_language = "en"
 author = "hupe1980"
 
@@ -25,7 +25,7 @@ dark_theme = "ayu-dark"
 [extra]
 repository = "https://github.com/hupe1980/sunspec-kit"
 crate_name = "sunspec-kit"
-version = "0.1.1"
+version = "0.2.0"
 crates_io = "https://crates.io/crates/sunspec-kit"
 docs_rs = "https://docs.rs/sunspec-kit"
 license = "MIT OR Apache-2.0"

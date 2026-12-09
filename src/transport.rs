@@ -154,6 +154,12 @@ impl<E> Report<E> {
         self.verification.as_ref().is_some_and(Verification::is_verified)
     }
 
+    /// Whether the device is still adopting the settings: call
+    /// [`Device::verify`] again later.
+    pub const fn is_pending(&self) -> bool {
+        matches!(self.verification, Some(Verification::Pending { .. }))
+    }
+
     /// Whether some step's effect is unknown: reconcile by reading the device before acting
     /// again.
     pub fn is_indeterminate(&self) -> bool {
@@ -276,22 +282,30 @@ impl<T: Transport> Device<T> {
             });
         }
         if report.steps.iter().all(|s| *s == StepOutcome::Acknowledged) {
-            match plan_len(plan, &mut self.transport) {
-                // Another model now sits at the plan's address: nothing to compare with.
-                Ok(found) if found.id != plan.model() => {
-                    report.verification = Some(Verification::WrongModel {
-                        expected: (plan.model(), plan.address()),
-                        found: (found.id, plan.address()),
-                    });
-                }
-                Ok(found) => match self.read(&found) {
-                    Ok(model) => report.verification = Some(plan.verify(&model)),
-                    Err(e) => report.error = Some(e),
-                },
+            match self.verify(plan) {
+                Ok(v) => report.verification = Some(v),
                 Err(e) => report.error = Some(e),
             }
         }
         report
+    }
+
+    /// Re-read the plan's model and compare it with the plan, writing nothing: after
+    /// [`Verification::Pending`], once the device has had time to adopt.
+    ///
+    /// # Errors
+    ///
+    /// A failed or refused read.
+    pub fn verify(&mut self, plan: &Plan) -> Result<Verification, DeviceError<T::Error>> {
+        let found = plan_len(plan, &mut self.transport)?;
+        if found.id != plan.model() {
+            // Another model now sits at the plan's address: nothing to compare with.
+            return Ok(Verification::WrongModel {
+                expected: (plan.model(), plan.address()),
+                found: (found.id, plan.address()),
+            });
+        }
+        Ok(plan.verify(&self.read(&found)?))
     }
 
     /// Find the model a control uses, read it, plan the control, apply and verify it.
@@ -305,9 +319,8 @@ impl<T: Transport> Device<T> {
         inventory: &Inventory,
         control: &C,
     ) -> Result<Report<T::Error>, DeviceError<T::Error>> {
-        let found = inventory
-            .first_of(C::MODELS)
-            .ok_or(Error::Unsupported { control: C::NAME, models: C::MODELS })?;
+        let found =
+            inventory.first_of(control.models()).ok_or_else(|| crate::control::unsupported(control))?;
         let model = self.read(found)?;
         let plan = control.plan(&model)?;
         Ok(self.apply(&plan))

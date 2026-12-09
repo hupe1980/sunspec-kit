@@ -19,7 +19,7 @@ link = "@/docs/discovery.md"
 
 [[extra.features]]
 title = "Checked controls"
-text = "Writes are checked against type, range, scale factor and access before they are sent, ordered as the DER specification requires, and read back. A write without an answer is indeterminate, never retried blindly."
+text = "Power limits, volt-var and other curves, frequency droop, battery limits: checked against the device's own limits before they are sent, ordered as the DER specification requires, read back. A curve counts as set once the device reports it adopted."
 link = "@/docs/controls.md"
 
 [[extra.features]]
@@ -51,6 +51,10 @@ a = "Every write is checked against the point's type, range, scale factor and ac
 [[extra.faq]]
 q = "What is SunSpec Modbus?"
 a = "An open standard from the SunSpec Alliance for how solar inverters, batteries, meters and DER controllers lay out their data in Modbus registers: a SunS marker at 40000, 50000 or 0, then a chain of numbered models with named points, units and scale factors. IEEE 1547-2018 names it as one of the interfaces a distributed energy resource may offer."
+
+[[extra.faq]]
+q = "Can it set volt-var curves and battery limits?"
+a = "Yes. Curve::volt_var, volt_watt, watt_var and trip write a stored curve, ask the device to adopt it and verify that the active curve holds it; FrequencyDroop does the same for model 711. StorageLimit limits charge and discharge rates on model 124, BatteryReserve sets the reserve band on 802 or 124, and PowerSetpoint charges or discharges at a set power on 704."
 
 [[extra.faq]]
 q = "Does it support Secure SunSpec Modbus over TLS?"

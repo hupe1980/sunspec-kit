@@ -34,9 +34,11 @@ assert!(report.is_verified());
   pinned commit, through one decoder; paths like `Crv[0].Pt[2].V` reach any point.
 - **Real devices.** Lengths and repeat counts that disagree with the definitions are read
   as far as they hold, with warnings; discovery is bounded and says why it stopped.
-- **Checked controls.** Writes are checked against type, range, scale factor and access
-  before they are sent, ordered as the DER specification requires, and verified by re-read.
-  A write without an answer is indeterminate, never retried blindly.
+- **Checked controls.** Power limits and setpoints, volt-var, volt-watt, watt-var and trip
+  curves, frequency droop, battery rate limits and reserve. Writes are checked against type,
+  range, scale factor and the device's own limits before they are sent, ordered as the DER
+  specification requires, and verified by re-read; a curve counts as set only once the
+  device reports it adopted. A write without an answer is indeterminate, never retried.
 - **Sans-I/O.** `no_std` + `alloc`, no dependencies. Any Modbus client fits a two-method
   trait; [modbus-kit](https://crates.io/crates/modbus-kit) TCP, RTU and gateways come with
   the `modbus-kit` feature.

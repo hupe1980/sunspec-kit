@@ -41,6 +41,7 @@ extern crate alloc;
 extern crate std;
 
 mod control;
+mod curve;
 mod def;
 mod discovery;
 mod error;
@@ -52,17 +53,20 @@ mod image;
 pub mod modbus_kit;
 mod model;
 mod quantity;
+mod storage;
 mod transport;
 mod value;
 mod write;
 
 pub use control::{Control, PowerLimit, PowerSetpoint, Release};
+pub use curve::{Curve, FrequencyDroop, Reference, Trip, TripKind};
 pub use def::{Count, DEFINITIONS, GroupDef, ModelDef, PointDef, PointType, Scale, Symbol, model, models};
 pub use discovery::{BASES, DEFAULT_BUDGET, Discovery, END, End, Found, Inventory, MARKER, MAX_READ, Read};
 pub use error::{Error, ScaleProblem};
 pub use image::Image;
 pub use model::{Group, Model, Point, Warning};
 pub use quantity::{Identity, Quantity};
+pub use storage::{BatteryReserve, StorageLimit};
 pub use transport::{Device, DeviceError, Failure, Report, StepOutcome, Transport};
 pub use value::{Bits, Decimal, Enum, Text, Value};
 pub use write::{Input, MAX_WRITE, Mismatch, Plan, Step, Verification, Written};
