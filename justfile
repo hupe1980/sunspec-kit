@@ -15,11 +15,18 @@ doctor:
         if command -v "$tool" >/dev/null; then echo "ok       $tool"; else echo "missing  $tool"; fi
     done
     rustup toolchain list | grep -q '^1.85.0' && echo "ok       rust 1.85.0 (MSRV)" || echo "missing  rustup toolchain install 1.85.0"
+    rustup target list --installed | grep -q thumbv7em-none-eabihf && echo "ok       target thumbv7em-none-eabihf" || echo "missing  rustup target add thumbv7em-none-eabihf"
     rustup toolchain list | grep -q '^nightly' && echo "ok       nightly (docs)" || echo "missing  rustup toolchain install nightly"
 
 test:
-    cargo test --locked
-    cargo +1.85.0 test --locked
+    cargo test --locked --all-features
+    cargo +1.85.0 test --locked --all-features
+    # The core is `no_std` + `alloc`: it builds for a bare-metal target.
+    cargo build --locked --lib --target thumbv7em-none-eabihf
+
+# Regenerate src/generated.rs from definitions/ (after updating the pin).
+generate:
+    SUNSPEC_BLESS=1 cargo test --test generate
 
 lint:
     cargo fmt --all -- --check

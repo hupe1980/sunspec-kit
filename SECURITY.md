@@ -1,11 +1,14 @@
 # Security policy
 
-sunspec-kit will read register images read from devices from files and other parties. On any input, each of these
-is a bug; please report it privately:
+sunspec-kit decodes register images that come from devices, captures and other parties,
+and turns controls into writes that change what a device feeds into the grid. On any input,
+each of these is a bug; please report it privately:
 
-- a panic, a hang, or unbounded memory;
-- a value decoded without its scale factor or not-implemented marker applied;
-- a control write produced outside the model's limits.
+- a panic, a hang, or memory that grows with anything but the input's length;
+- a value decoded without its scale factor or not-implemented value applied;
+- a control write produced outside the point's type, range or access, or to a point the
+  plan did not name;
+- a report that calls a write verified when the registers do not read back as planned.
 
 ## Reporting
 

@@ -5,6 +5,8 @@ target/
 /specs/
 /.specify/
 /.claude/
+/.github/skills/speckit-*/
+/.github/hooks/speckit.json
 
 .DS_Store
 

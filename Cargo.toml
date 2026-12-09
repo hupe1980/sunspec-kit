@@ -1,6 +1,6 @@
 [package]
 name = "sunspec-kit"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and DER controls for inverters, batteries and meters"
@@ -10,10 +10,40 @@ repository = "https://github.com/hupe1980/sunspec-kit"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 keywords = ["sunspec", "modbus", "inverter", "solar", "der"]
-categories = ["network-programming", "embedded", "hardware-support"]
-include = ["/src", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+categories = ["network-programming", "embedded", "hardware-support", "no-std", "parser-implementations"]
+include = ["/src", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
+[features]
+## `Transport` for modbus-kit's blocking TCP and RTU clients. Needs `std`.
+modbus-kit = ["dep:modbus-kit"]
+
+# The core has no dependencies: `core` and `alloc` only.
 [dependencies]
+modbus-kit = { version = "0.3", optional = true }
+
+[dev-dependencies]
+# The generator (tests/generate.rs) and the reference comparison read JSON.
+serde_json = "1"
+# Input hashes recorded in the generated file.
+sha2 = "0.10"
+proptest = { version = "1", default-features = false, features = ["std"] }
+# Secure SunSpec Modbus end to end (tests/secure.rs): mutual TLS, role certificates. Test peers
+# only; nothing here ships. aws-lc-rs is rustls' default and actively maintained crypto backend.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs"] }
+x509-parser = "0.18"
+
+[[test]]
+name = "secure"
+required-features = ["modbus-kit"]
+
+[[test]]
+name = "loopback"
+required-features = ["modbus-kit"]
+
+[[example]]
+name = "curtail"
+required-features = ["modbus-kit"]
 
 [package.metadata.docs.rs]
 all-features = true

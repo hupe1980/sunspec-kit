@@ -2,13 +2,20 @@
 
 [graph]
 all-features = true
-# What users get: test peers and dev tools are not shipped.
-exclude-dev = true
+# Advisories, bans and sources cover the whole graph, the TLS test peers (rustls, aws-lc-rs, rcgen)
+# included: they run in CI. Licences cover what ships: cargo-deny leaves dev-dependencies out
+# of the licence check (`licenses.include-dev` defaults to false).
 
 [advisories]
 unmaintained = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # time < 0.3.47: stack exhaustion when parsing the RFC 2822 format. Reached only through
+    # the TLS test peers (rcgen, x509-parser via asn1-rs), which build and read ASN.1 times of
+    # certificates the test generates and never parse RFC 2822. The fix needs Rust 1.88,
+    # above the MSRV the tests also run on. Drop with the MSRV bump.
+    { id = "RUSTSEC-2026-0009", reason = "dev-only, RFC 2822 parsing unreachable; fixed time needs Rust 1.88" },
+]
 
 [licenses]
 # Exactly what the graph needs; a new licence is added deliberately, never by wildcard.

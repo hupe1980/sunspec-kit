@@ -1,0 +1,1 @@
+{"model": 145, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [145, 8, 57047, 49641, 52826, 27706, 65535, 59749, 34273, 65533], "values": {"ID": 145, "L": 8, "NomRmpUpRte": "57.047", "NomRmpDnRte": "49.641", "EmgRmpUpRte": "52.826", "EmgRmpDnRte": "27.706", "ConnRmpUpRte": null, "ConnRmpDnRte": "59.749", "AGra": "34.273", "Rmp_SF": -3}}

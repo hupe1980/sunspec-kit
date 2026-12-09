@@ -1,0 +1,1 @@
+{"model": 713, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [713, 7, 25565, 41739, 18622, 23921, 65535, 0, 2], "values": {"ID": 713, "L": 7, "WHRtg": 25565, "WHAvail": 41739, "SoC": "1862200.0", "SoH": "2392100.0", "Sta": null, "WH_SF": 0, "Pct_SF": 2}}

@@ -1,0 +1,1 @@
+{"model": 715, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [715, 7, 0, 9779, 29238, 55953, 41078, 51368, 65535], "values": {"ID": 715, "L": 7, "LocRemCtl": 0, "DERHb": 640905782, "ControllerHb": 3666976886, "AlarmReset": 51368, "OpCtl": null}}

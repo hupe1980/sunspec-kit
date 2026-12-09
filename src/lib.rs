@@ -1,5 +1,73 @@
-//! SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and DER controls for inverters, batteries and meters.
+//! SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale
+//! factors, and checked DER controls for inverters, batteries and meters.
 //!
-//! Version 0.0.1 reserves the name and holds the project setup; it has no API yet.
+//! Every model of the SunSpec Alliance's published definitions is here, generated from a pinned
+//! revision ([`DEFINITIONS`]). The crate does no I/O: it tells you which registers to read,
+//! decodes what you read, and turns controls into register writes. Your Modbus client moves the
+//! bytes; with the `modbus-kit` feature, [`modbus-kit`](https://docs.rs/modbus-kit)'s clients do.
+//!
+//! ```
+//! use sunspec_kit::{Image, Quantity};
+//!
+//! // A captured or simulated device: model 103 at 40002, W = 2310 with W_SF = -1.
+//! let mut inverter = vec![0xFFFFu16; 52];
+//! inverter[0] = 103;
+//! inverter[1] = 50;
+//! inverter[14] = 2310; // W
+//! inverter[15] = 0xFFFF; // W_SF = -1
+//! let device = Image::sunspec(40_000, &[&inverter]);
+//!
+//! let inventory = device.discover();
+//! let model = device.model(inventory.find(103).unwrap())?;
+//! assert_eq!(model.get("W")?.to_string(), "231.0");
+//! assert_eq!(model.quantity(Quantity::AcPower)?.as_f64(), Some(231.0));
+//! # Ok::<(), sunspec_kit::Error>(())
+//! ```
+//!
+//! Decoding follows the SunSpec Device Information Model Specification v1.2 (SunSpec Alliance,
+//! 2024); controls follow the SunSpec DER Information Model Specification v1.2 (2024). The
+//! guides are at <https://hupe1980.github.io/sunspec-kit/>.
+#![no_std]
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
+// Decoding device input must never panic: no indexing, unwrap, expect or panic outside tests.
+#![cfg_attr(
+    not(test),
+    deny(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+extern crate alloc;
+#[cfg(feature = "modbus-kit")]
+extern crate std;
+
+mod control;
+mod def;
+mod discovery;
+mod error;
+#[allow(clippy::pedantic, clippy::all)]
+mod generated;
+mod image;
+#[cfg(feature = "modbus-kit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modbus-kit")))]
+pub mod modbus_kit;
+mod model;
+mod quantity;
+mod transport;
+mod value;
+mod write;
+
+pub use control::{Control, PowerLimit, PowerSetpoint, Release};
+pub use def::{Count, DEFINITIONS, GroupDef, ModelDef, PointDef, PointType, Scale, Symbol, model, models};
+pub use discovery::{BASES, DEFAULT_BUDGET, Discovery, END, End, Found, Inventory, MARKER, MAX_READ, Read};
+pub use error::{Error, ScaleProblem};
+pub use image::Image;
+pub use model::{Group, Model, Point, Warning};
+pub use quantity::{Identity, Quantity};
+pub use transport::{Device, DeviceError, Failure, Report, StepOutcome, Transport};
+pub use value::{Bits, Decimal, Enum, Text, Value};
+pub use write::{Input, MAX_WRITE, Mismatch, Plan, Step, Verification, Written};
+
+// The README's examples compile and run as doctests.
+#[cfg(all(doctest, feature = "modbus-kit"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

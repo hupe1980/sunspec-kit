@@ -22,22 +22,85 @@
 {% block content %}
 <div class="wrap">
   <section class="hero">
-    <p class="eyebrow">Rust library · MIT or Apache-2.0</p>
-    <h1>SunSpec models for Rust</h1>
-    <p class="lede">Discovery, model decoding with scale factors and DER controls for inverters, batteries and meters, sans-I/O, on any Modbus client. Reserved: version 0.0.1 has no API yet.</p>
-    <p class="install"><code>cargo add sunspec-kit</code></p>
+    <p class="eyebrow">Rust library · no_std · MIT or Apache-2.0</p>
+    <h1>SunSpec for Rust: read and control inverters, batteries and meters</h1>
+    <p class="lede">sunspec-kit finds the SunSpec models on a device, decodes every point with its scale factor, and turns DER controls into checked, ordered and verified register writes. It does no I/O itself, so it works with any Modbus client: TCP, RTU, TLS, async or a microcontroller.</p>
+    <p class="install"><code>cargo add sunspec-kit --features modbus-kit</code></p>
     <div class="cta">
-      <a class="btn btn-primary" href="{{ get_url(path='@/docs/status.md') }}">Status</a>
-      <a class="btn" href="{{ config.extra.repository }}">Source</a>
+      <a class="btn btn-primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started</a>
+      <a class="btn" href="{{ get_url(path='@/docs/sunspec.md') }}">SunSpec in five minutes</a>
+      <a class="btn" href="{{ config.extra.docs_rs }}">API reference</a>
+    </div>
+    <ul class="facts">
+      <li><strong>112</strong> models built in</li>
+      <li><strong>4,884</strong> points checked against pysunspec2</li>
+      <li><strong>0</strong> dependencies, <code>unsafe</code> forbidden</li>
+      <li>MSRV <strong>1.85</strong></li>
+    </ul>
+  </section>
+
+  <section class="split" aria-labelledby="how">
+    <div>
+      <h2 id="how">Discover, read, control</h2>
+      <p>Point it at a device. <code>discover</code> finds the <code>SunS</code> marker and lists the models. <code>read</code> decodes one into exact decimal values with units. <code>control</code> checks a control against the device's own limits, writes it in the order the DER specification requires, and reads it back.</p>
+      <p>A point the device does not implement is reported as an error that names the model, the point and its address. sunspec-kit never passes off a raw register as a value.</p>
+      <p><a href="{{ get_url(path='@/docs/getting-started.md') }}">Walk through it →</a></p>
+    </div>
+    <div>{{ section.content | safe }}</div>
+  </section>
+
+  <section aria-labelledby="why">
+    <h2 id="why">Why sunspec-kit</h2>
+    <div class="grid">
+      {%- for f in section.extra.features %}
+      <a class="card card-link" href="{{ get_url(path=f.link) }}">
+        <h3>{{ f.title }}</h3>
+        <p>{{ f.text }}</p>
+      </a>
+      {%- endfor %}
     </div>
   </section>
 
-  <section aria-labelledby="faq">
+  <section aria-labelledby="what">
+    <h2 id="what">What is SunSpec?</h2>
+    <p>SunSpec is the SunSpec Alliance's open standard for how solar inverters, batteries, meters and DER controllers describe themselves over Modbus. A device publishes a chain of numbered <em>models</em> (1 for the common block, 103 for a three-phase inverter, 704 for DER AC controls), each a fixed layout of registers with names, types, units and scale factors. IEEE 1547-2018 (§10.7) names SunSpec Modbus as one of three interfaces a distributed energy resource may offer, so one client can read and steer devices from many vendors.</p>
+    <p><a href="{{ get_url(path='@/docs/sunspec.md') }}">SunSpec in five minutes →</a></p>
+  </section>
+
+  <section aria-labelledby="compare">
+    <h2 id="compare">Compared</h2>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th></th><th>sunspec-kit</th><th>sunspec crate</th><th>pysunspec2</th></tr></thead>
+      <tbody>
+        <tr><td>Language</td><td>Rust, <code>no_std</code></td><td>Rust</td><td>Python</td></tr>
+        <tr><td>I/O</td><td>sans-I/O, any client</td><td>async, tokio-modbus</td><td>built-in TCP and RTU</td></tr>
+        <tr><td>Scale factors</td><td>applied, exact decimals</td><td>left to the caller</td><td>applied (<code>cvalue</code>)</td></tr>
+        <tr><td>Not-implemented values</td><td>an error with the address</td><td><code>None</code> if optional, raw if mandatory</td><td><code>None</code></td></tr>
+        <tr><td>Controls</td><td>typed, ordered, verified by re-read</td><td>point writes</td><td>point writes</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><a href="{{ get_url(path='@/docs/comparison.md') }}">The full comparison →</a></p>
+  </section>
+
+  <section class="faq" aria-labelledby="faq">
     <h2 id="faq">Questions</h2>
     {%- for item in section.extra.faq %}
-    <h3>{{ item.q }}</h3>
-    <p>{{ item.a }}</p>
+    <details{% if loop.first %} open{% endif %}>
+      <summary>{{ item.q }}</summary>
+      <p>{{ item.a }}</p>
+    </details>
     {%- endfor %}
+  </section>
+
+  <section class="hero" aria-labelledby="start">
+    <h2 id="start">Start in a minute</h2>
+    <p class="lede">No device at hand? <code>cargo run --example inspect</code> decodes a simulated one.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="{{ get_url(path='@/docs/getting-started.md') }}">Get started</a>
+      <a class="btn" href="{{ config.extra.repository }}">GitHub</a>
+    </div>
   </section>
 </div>
 {% endblock %}

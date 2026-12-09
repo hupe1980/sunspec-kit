@@ -1,23 +1,39 @@
 +++
-title = "Status"
-description = "What sunspec-kit implements today, and what the first release brings."
-weight = 120
+title = "Scope and testing"
+description = "What sunspec-kit implements, how it is tested, and what is not in scope."
+weight = 80
 +++
 
-sunspec-kit is **reserved**: version 0.0.1 holds the name and the project
-setup, and has no API yet.
+Until 1.0, a minor version may change the API; the changelog says how.
 
-## Planned for the first release
+## Implemented
 
 | Part | Scope |
 |---|---|
-| Discovery | the `SunS` marker at the usual base addresses and the model chain to its end marker |
-| Models | generated from the SunSpec Alliance's published model definitions at a pinned release: common, inverters, meters, storage and the DER models |
-| Decoding | scale factors, not-implemented values, repeating groups and typed units applied to every point |
-| Controls | DER control writes checked against the model's limits before they are produced, and read back |
-| Transport | sans-I/O: register images in, typed models out, register writes out; a `modbus-kit` adapter behind a feature |
-| Checked against | pysunspec2 on the same register images, in CI |
+| Discovery | the `SunS` marker at 40000, 50000 and 0; the model chain to the end model, bounded by a model budget; a sans-I/O state machine and a blocking loop |
+| Models | all 112 models of the SunSpec Alliance's published definitions, `sunspec/models` at commit `90b4a331` (2026-08-20) |
+| Decoding | every point type; scale factors from the enclosing groups; not-implemented values and out-of-range values refused; repeating and nested groups; tolerant of lengths and counts that disagree, with warnings |
+| Values | exact `Decimal`, enum and bitfield symbols, text, addresses; `Quantity` across model families; `Identity` from model 1 |
+| Controls | `PowerLimit` (704, 123), `PowerSetpoint` (704), `Release`; plans of any writable points, checked, ordered, `sync` groups written whole |
+| Transport | the `Transport` trait; `Device` with chunked reads, step-by-step writes without retries, verification by re-read; `Image` as a simulated device; modbus-kit 0.3 behind the `modbus-kit` feature: TCP, TLS, gateways, RTU |
+| Secure SunSpec Modbus | mutual TLS with role certificates over modbus-kit and your TLS stream; exception 01 reported as a possible role refusal |
+| Targets | `no_std` + `alloc`, MSRV 1.85, `unsafe` forbidden, no dependencies without features |
+
+## How it is tested
+
+- Decoding against pysunspec2 1.3.7 for every model, 4,884 points.
+- Boundary cases from the specification's encodings: every type's not-implemented value,
+  scale-factor range, string padding, lengths that disagree.
+- Property tests: arbitrary register images never panic, and the work stays bounded.
+- Every writable point of every model planned, applied and decoded back.
+- The device loop against a scripted transport (timeouts, refusals, chunking), over real
+  Modbus TCP to a modbus-kit server, and over mutual TLS with role certificates to a device
+  that authorizes by role (rustls; a device certificate from an untrusted CA is refused
+  before any request).
+- The generated tables are checked against the definitions in CI: a changed definition
+  without regenerating fails the build.
 
 ## Not in scope
 
-A Modbus transport (use `modbus-kit` or another client) and vendor registers outside the SunSpec models.
+A Modbus implementation of its own (use modbus-kit or another client), vendor registers
+outside the SunSpec models, and the SunSpec Modbus server side.

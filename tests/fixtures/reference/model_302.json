@@ -1,0 +1,1 @@
+{"model": 302, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [302, 10, 63255, 36535, 35325, 56896, 65535, 36271, 26675, 31119, 61560, 65535], "values": {"ID": 302, "L": 10, "repeating": [{"GHI": 63255, "POAI": 36535, "DFI": 35325, "DNI": 56896, "OTI": null}, {"GHI": 36271, "POAI": 26675, "DFI": 31119, "DNI": 61560, "OTI": null}]}}

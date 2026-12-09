@@ -1,0 +1,1 @@
+{"model": 64101, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [64101, 7, 33005, 64781, 2143, 17427, 65535, 55149, 45133], "values": {"ID": 64101, "L": 7, "Eltek_Country_Code": 33005, "Eltek_Feeding_Phase": 64781, "Eltek_APD_Method": 2143, "Eltek_APD_Power_Ref": 17427, "Eltek_RPS_Method": null, "Eltek_RPS_Q_Ref": 55149, "Eltek_RPS_CosPhi_Ref": -20403}}

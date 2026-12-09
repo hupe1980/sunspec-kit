@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.0 (2026-12-09)
+
+The first release with an API; it replaces the 0.0.1 placeholder.
+
+- Discovery: the `SunS` marker at 40000, 50000 and 0, the model chain to the end model,
+  bounded; `Discovery` (sans-I/O) and `Device::discover`. Only exception 02 after the last
+  model ends a chain as complete; any other refusal ends it incomplete (`End::Exception`).
+- Models: all 112 models of `sunspec/models` at commit `90b4a331` (2026-08-20), as static
+  tables; `model`, `models`, `DEFINITIONS`.
+- Decoding: every point type, scale factors, not-implemented and out-of-range values
+  refused, repeating and nested groups, paths such as `Crv[0].Pt[2].V`; lengths and counts
+  that disagree with the definitions read as far as they hold, with `Warning`s. Exact
+  `Decimal` values; `Enum`, `Bits`, `Text`; `Quantity` across model families; `Identity`.
+- Controls: `PowerLimit`, `PowerSetpoint`, `Release`; `Model::write` and `Model::plan` for
+  any writable point, checked before sending, `sync` groups written whole; `Plan::verify`.
+- Transport: the `Transport` trait; `Device` with chunked reads, writes without retries,
+  indeterminate outcomes and verification by re-read; `Image` as a simulated device.
+- `modbus-kit` feature: modbus-kit 0.3's `TcpClient`, plain or TLS, and every unit of any
+  client. Secure SunSpec Modbus (port 802, mutual TLS, role certificates) through
+  `TcpClient::connect_with`; exception 01 is reported as a possible role refusal.
+- `no_std` + `alloc`, no dependencies without features, MSRV 1.85.
+
 ## 0.0.1 (2026-12-09)
 
 Reserves the name. No API yet.

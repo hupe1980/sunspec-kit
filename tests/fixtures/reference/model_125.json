@@ -1,0 +1,1 @@
+{"model": 125, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [125, 8, 15912, 1, 21524, 52956, 65535, 39233, 65535, 32768], "values": {"ID": 125, "L": 8, "ModEna": 15912, "SigType": 1, "Sig": "2152.4", "WinTms": 52956, "RvtTms": null, "RmpTms": 39233, "Sig_SF": -1, "Pad": 32768}}

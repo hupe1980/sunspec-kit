@@ -1,0 +1,1 @@
+{"model": 7, "address": 40002, "reference": "pysunspec2 1.3.7", "error": "", "words": [7, 12, 21222, 1, 25875, 9998, 42659, 65535, 0, 32768, 0, 53823, 65535, 35119], "values": {"ID": 7, "L": 12, "RqSeq": 21222, "Sts": 1, "Ts": 1695753998, "Ms": 42659, "Seq": null, "Alm": 0, "Rsrvd": 32768, "Alg": 0, "N": 53823, "repeating": [{"DS": null}, {"DS": 35119}]}}
