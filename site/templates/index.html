@@ -34,7 +34,7 @@
     <ul class="facts">
       <li><strong>112</strong> models built in</li>
       <li><strong>4,884</strong> points checked against pysunspec2</li>
-      <li><strong>0</strong> dependencies, <code>unsafe</code> forbidden</li>
+      <li><strong>0</strong> required dependencies, <code>unsafe</code> forbidden</li>
       <li>MSRV <strong>1.85</strong></li>
     </ul>
   </section>
@@ -77,6 +77,7 @@
         <tr><td>I/O</td><td>sans-I/O, any client</td><td>async, tokio-modbus</td><td>built-in TCP and RTU</td></tr>
         <tr><td>Scale factors</td><td>applied, exact decimals</td><td>left to the caller</td><td>applied (<code>cvalue</code>)</td></tr>
         <tr><td>Not-implemented values</td><td>an error with the address</td><td><code>None</code> if optional, raw if mandatory</td><td><code>None</code></td></tr>
+        <tr><td>Energy total at zero</td><td>0 Wh</td><td>0</td><td><code>None</code></td></tr>
         <tr><td>Controls</td><td>typed, ordered, verified by re-read</td><td>point writes</td><td>point writes</td></tr>
       </tbody>
     </table>

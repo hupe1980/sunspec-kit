@@ -19,6 +19,17 @@ pub enum Error {
         /// Address of the point's first register.
         address: u16,
     },
+    /// An optional accumulator at zero (DIM v1.2 §6.4: "not accumulated"): it has counted
+    /// nothing, or the device does not implement it, and the registers do not say which. A
+    /// mandatory one is a value, since a mandatory point always has a valid one (§4.2.11).
+    NotAccumulated {
+        /// Model id.
+        model: u16,
+        /// Point path, e.g. `"TotWhExpPhA"`.
+        point: String,
+        /// Address of the point's first register.
+        address: u16,
+    },
     /// The point's scale factor cannot be applied.
     Scale {
         /// Model id.
@@ -109,10 +120,29 @@ impl Error {
         matches!(self, Self::NotImplemented { .. })
     }
 
+    /// Whether the point is an optional accumulator at zero: [`Error::NotAccumulated`].
+    ///
+    /// Where the device is known to have the counter, read it as zero:
+    ///
+    /// ```
+    /// use sunspec_kit::{Decimal, Error, Model};
+    ///
+    /// fn counter(meter: &Model, path: &str) -> Result<Option<Decimal>, Error> {
+    ///     match meter.get(path) {
+    ///         Err(e) if e.is_not_accumulated() => Ok(Some(Decimal::new(0, 0))),
+    ///         other => other.map(|v| v.as_decimal()),
+    ///     }
+    /// }
+    /// ```
+    pub const fn is_not_accumulated(&self) -> bool {
+        matches!(self, Self::NotAccumulated { .. })
+    }
+
     /// The model id the error concerns.
     pub const fn model(&self) -> Option<u16> {
         match self {
             Self::NotImplemented { model, .. }
+            | Self::NotAccumulated { model, .. }
             | Self::Scale { model, .. }
             | Self::Absent { model, .. }
             | Self::Path { model, .. }
@@ -131,6 +161,9 @@ impl fmt::Display for Error {
         match self {
             Self::NotImplemented { model, point, address } => {
                 write!(f, "model {model}: {point} at {address} is not implemented")
+            }
+            Self::NotAccumulated { model, point, address } => {
+                write!(f, "model {model}: {point} at {address} is zero: nothing counted, or not implemented")
             }
             Self::Scale { model, point, scale, problem } => {
                 write!(f, "model {model}: {point}: scale factor {scale} ")?;

@@ -751,7 +751,7 @@ fn encode(
 fn range_reason(ty: PointType) -> String {
     match ty.range() {
         Some((lo, hi)) => {
-            format!("the raw value must lie in {lo}..={hi} ({} not-implemented marker excluded)", ty.name())
+            format!("the raw {} must lie in {lo}..={hi}", ty.name())
         }
         None => format!("{} has no integer range", ty.name()),
     }

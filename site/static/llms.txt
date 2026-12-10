@@ -2,14 +2,32 @@
 
 > SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls for inverters, batteries and meters. no_std + alloc, MIT OR Apache-2.0.
 
-All 112 models of the SunSpec Alliance's published definitions are built in. A point is decoded with its scale factor and not-implemented value applied, or refused with an error naming the model, point and address. Controls (PowerLimit, PowerSetpoint, curves for volt-var, volt-watt, watt-var and trips with verified adoption, FrequencyDroop, StorageLimit, BatteryReserve, Release, or plans of any writable points) are checked before sending, written in the order the DER specification requires, and verified by re-read. A `Transport` trait connects any Modbus client; the `modbus-kit` feature adds TCP, TLS (Secure SunSpec Modbus, port 802, role certificates), gateways and RTU.
+All 112 models of the SunSpec Alliance's published definitions are built in. A point is decoded with its scale factor and not-implemented value applied, or refused with an error naming the model, point and address. A mandatory accumulator at zero (WH, TotWhExp, TotWhImp) is the value 0; an optional one is Error::NotAccumulated. Controls (PowerLimit, PowerSetpoint, curves for volt-var, volt-watt, watt-var and trips with verified adoption, FrequencyDroop, StorageLimit, BatteryReserve, Release, or plans of any writable points) are checked before sending, written in the order the DER specification requires, and verified by re-read. A `Transport` trait connects any Modbus client; the `modbus-kit` feature adds modbus-kit's clients, re-exported as sunspec_kit::modbus_kit: TCP, TLS (Secure SunSpec Modbus, port 802, role certificates), gateways and RTU.
+
+## Use
+
+```sh
+cargo add sunspec-kit --features modbus-kit
+```
+
+```rust
+use sunspec_kit::modbus_kit::TcpClient;
+use sunspec_kit::{Device, PowerLimit, Quantity};
+
+let mut device = Device::new(TcpClient::connect("192.0.2.10:502", 1)?);
+let inventory = device.discover()?;
+let inverter = device.read(inventory.first_of(&[103, 102, 101, 701]).ok_or("no inverter")?)?;
+println!("{} W", inverter.quantity(Quantity::AcPower)?);
+let report = device.control(&inventory, &PowerLimit::percent(60.0).revert_after(900))?;
+assert!(report.is_verified());
+```
 
 ## Docs
 
 - [SunSpec in five minutes](https://hupe1980.github.io/sunspec-kit/docs/sunspec/): Modbus registers, the SunS marker, the model chain, points, scale factors, not-implemented values, DER controls, Secure SunSpec Modbus
 - [Getting started](https://hupe1980.github.io/sunspec-kit/docs/getting-started/): read a device, decode a value, curtail an inverter
 - [Discovery](https://hupe1980.github.io/sunspec-kit/docs/discovery/): the SunS marker, the model chain, driving discovery from your own client
-- [Decoding](https://hupe1980.github.io/sunspec-kit/docs/decoding/): paths, values, scale factors, not-implemented values, warnings
+- [Decoding](https://hupe1980.github.io/sunspec-kit/docs/decoding/): paths, values, scale factors, not-implemented values, accumulators at zero, warnings
 - [Controls](https://hupe1980.github.io/sunspec-kit/docs/controls/): power limits, curves (705–712) with adoption verified, frequency droop, battery limits and reserve (124, 802); checked, ordered writes, indeterminate outcomes, verification
 - [Transports](https://hupe1980.github.io/sunspec-kit/docs/transports/): modbus-kit, Secure SunSpec Modbus with rustls, the Transport trait, async, embedded, simulated devices
 - [Security](https://hupe1980.github.io/sunspec-kit/docs/security/): guarantees on hostile input and before writes; Secure SunSpec Modbus

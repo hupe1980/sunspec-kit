@@ -1,7 +1,10 @@
 +++
 title = "Transports"
-description = "Connect sunspec-kit to modbus-kit over TCP, TLS (Secure SunSpec Modbus) or RTU, to any other Modbus client through the Transport trait, to async code, or to a microcontroller."
+description = "Use SunSpec over Modbus TCP, TLS (Secure SunSpec Modbus) or RTU with modbus-kit, over any other Modbus client, from async code or a microcontroller."
 weight = 50
+
+[extra]
+head_title = "SunSpec over Modbus TCP, TLS and RTU in Rust"
 +++
 
 The core of sunspec-kit does no I/O: it is `no_std` with `alloc` and has no dependencies.
@@ -11,9 +14,10 @@ Three ways to connect it to a device, from the most to the least done for you:
 
 With the `modbus-kit` feature, [modbus-kit](https://docs.rs/modbus-kit) 0.3's blocking
 clients are transports: every `TcpClient`, plain or over TLS, and every unit of any client.
+The crate is re-exported as `sunspec_kit::modbus_kit`, so you need no second dependency.
 
 ```rust
-use modbus_kit::{RtuClient, TcpClient};
+use sunspec_kit::modbus_kit::{RtuClient, TcpClient};
 use sunspec_kit::Device;
 
 let mut inverter = Device::new(TcpClient::connect("192.0.2.10:502", 1)?);
@@ -41,9 +45,9 @@ what it may do. modbus-kit's `TcpClient::connect_with` takes the stream; here wi
 [rustls](https://docs.rs/rustls):
 
 ```rust
-use modbus_kit::TcpClient;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::{io, net::TcpStream, sync::Arc, time::Duration};
+use sunspec_kit::modbus_kit::TcpClient;
 use sunspec_kit::{Device, PowerLimit};
 
 // Trust only the deployment's CA, and present the controller's certificate, which carries

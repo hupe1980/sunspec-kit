@@ -1,6 +1,6 @@
 [package]
 name = "sunspec-kit"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls (power limits, curves, battery limits) for inverters, batteries and meters"
@@ -9,12 +9,13 @@ homepage = "https://hupe1980.github.io/sunspec-kit/"
 repository = "https://github.com/hupe1980/sunspec-kit"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
-keywords = ["sunspec", "modbus", "inverter", "solar", "der"]
+keywords = ["sunspec", "modbus", "inverter", "solar", "battery"]
 categories = ["network-programming", "embedded", "hardware-support", "no-std", "parser-implementations"]
 include = ["/src", "/examples", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [features]
-## `Transport` for modbus-kit's blocking TCP and RTU clients. Needs `std`.
+## `Transport` for modbus-kit's blocking TCP, TLS and RTU clients, re-exported as
+## `sunspec_kit::modbus_kit`. Needs `std`.
 modbus-kit = ["dep:modbus-kit"]
 
 # The core has no dependencies: `core` and `alloc` only.

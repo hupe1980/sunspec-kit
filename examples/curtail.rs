@@ -7,7 +7,7 @@
 //! Arguments: address, unit id, limit in percent. Writes to a real device change what it
 //! feeds into the grid: point it at a simulator or a device you are allowed to control.
 
-use modbus_kit::TcpClient;
+use sunspec_kit::modbus_kit::TcpClient;
 use sunspec_kit::{Device, PowerLimit};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

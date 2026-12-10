@@ -154,7 +154,8 @@ impl Model {
     ///
     /// # Errors
     ///
-    /// [`Error::NotImplemented`], [`Error::Scale`], [`Error::Absent`], [`Error::Path`],
+    /// [`Error::NotImplemented`], [`Error::NotAccumulated`], [`Error::Scale`],
+    /// [`Error::Absent`], [`Error::Path`],
     /// [`Error::UnknownModel`].
     pub fn get(&self, path: &str) -> Result<Value<'_>, Error> {
         self.point(path)?.value()
@@ -540,7 +541,8 @@ impl<'m> Point<'m> {
     ///
     /// # Errors
     ///
-    /// [`Error::NotImplemented`] for the type's not-implemented value, [`Error::Scale`] when
+    /// [`Error::NotImplemented`] for the type's not-implemented value,
+    /// [`Error::NotAccumulated`] for an optional accumulator at zero, [`Error::Scale`] when
     /// the scale factor is missing, not implemented or out of range, [`Error::Absent`] when
     /// the registers lie outside the model.
     pub fn value(&self) -> Result<Value<'m>, Error> {
@@ -557,7 +559,15 @@ impl<'m> Point<'m> {
             let v = integer(ty, raw);
             let Some((lo, hi)) = ty.range() else { return Err(not_implemented()) };
             if v < lo || v > hi {
-                return Err(not_implemented());
+                return Err(match i16::try_from(v) {
+                    Ok(sf) if ty == PointType::Sunssf && sf != i16::MIN => Error::Scale {
+                        model: self.model.id(),
+                        point: self.path(),
+                        scale: self.def.name,
+                        problem: ScaleProblem::OutOfRange(sf),
+                    },
+                    _ => not_implemented(),
+                });
             }
             return Ok(match ty {
                 PointType::Enum16 | PointType::Enum32 => {
@@ -567,11 +577,28 @@ impl<'m> Point<'m> {
                     Value::Bits(Bits::new(u64::try_from(v).unwrap_or_default(), self.def.symbols))
                 }
                 _ => {
+                    let zero_count = v == 0 && ty.is_accumulator();
                     let exponent = match self.def.scale {
                         None => 0,
                         Some(Scale::Fixed(e)) => e,
-                        Some(Scale::Point(name)) => self.scale(name)?.0,
+                        Some(Scale::Point(name)) => match self.scale(name) {
+                            Ok((e, _)) => e,
+                            // Neither counted nor scaled: the device leaves the counter out.
+                            Err(Error::Scale { problem: ScaleProblem::NotImplemented, .. }) if zero_count => {
+                                return Err(not_implemented());
+                            }
+                            Err(e) => return Err(e),
+                        },
                     };
+                    // "Points specified as mandatory MUST always have a valid value" (DIM v1.2
+                    // §4.2.11): their zero is a count. An optional one may be unimplemented.
+                    if zero_count && !self.def.mandatory {
+                        return Err(Error::NotAccumulated {
+                            model: self.model.id(),
+                            point: self.path(),
+                            address: self.address(),
+                        });
+                    }
                     Value::Number(Decimal::new(v, exponent))
                 }
             });
@@ -706,6 +733,7 @@ impl fmt::Display for Model {
                     None => writeln!(f, "  {path:<width$}  {v}")?,
                 },
                 Err(Error::NotImplemented { .. }) => writeln!(f, "  {path:<width$}  —")?,
+                Err(Error::NotAccumulated { .. }) => writeln!(f, "  {path:<width$}  0 or not implemented")?,
                 Err(Error::Scale { scale, problem, .. }) => {
                     writeln!(f, "  {path:<width$}  ? ({scale} {problem:?})")?;
                 }

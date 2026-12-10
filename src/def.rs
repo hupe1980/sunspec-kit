@@ -228,22 +228,28 @@ impl PointType {
         )
     }
 
+    /// Whether the type is an accumulator, whose zero is "not accumulated" (DIM v1.2
+    /// §6.4.1–§6.4.3).
+    pub(crate) const fn is_accumulator(self) -> bool {
+        matches!(self, Self::Acc16 | Self::Acc32 | Self::Acc64)
+    }
+
     /// The inclusive range of raw values that are values, not the not-implemented marker
-    /// (DIM v1.2 §6.4.1–§6.4.3). `None` for non-integer types.
+    /// (DIM v1.2 §6.4.1–§6.4.3, §6.4.8). `None` for non-integer types.
     pub(crate) const fn range(self) -> Option<(i128, i128)> {
         Some(match self {
-            Self::Int16 | Self::Sunssf => (-32_767, 32_767),
+            Self::Int16 => (-32_767, 32_767),
+            Self::Sunssf => (-10, 10),
             Self::Uint16 | Self::Count | Self::Enum16 => (0, 65_534),
-            Self::Acc16 => (1, 65_535),
+            Self::Acc16 => (0, 65_535),
             Self::Bitfield16 => (0, 0x7FFF),
             Self::Int32 => (-2_147_483_647, 2_147_483_647),
             Self::Uint32 | Self::Enum32 => (0, 4_294_967_294),
-            Self::Acc32 => (1, 4_294_967_295),
+            Self::Acc32 => (0, 4_294_967_295),
             Self::Bitfield32 => (0, 0x7FFF_FFFF),
             Self::Int64 => (-9_223_372_036_854_775_807, 9_223_372_036_854_775_807),
             Self::Uint64 => (0, 18_446_744_073_709_551_614),
-            Self::Acc64 => (1, 9_223_372_036_854_775_807),
-            Self::Bitfield64 => (0, 0x7FFF_FFFF_FFFF_FFFF),
+            Self::Acc64 | Self::Bitfield64 => (0, 0x7FFF_FFFF_FFFF_FFFF),
             _ => return None,
         })
     }

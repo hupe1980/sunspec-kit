@@ -1,14 +1,16 @@
 +++
 title = "Decoding"
-description = "Points, paths, scale factors, not-implemented values, repeating groups and the exact Decimal: how sunspec-kit turns registers into values, and when it refuses."
+description = "How SunSpec registers become values: paths, scale factors, not-implemented values, accumulators at zero, repeating groups, and when a value is refused."
 weight = 30
+
+[extra]
+head_title = "Decode SunSpec registers: scale factors, not-implemented values"
 +++
 
 Every model of the SunSpec Alliance's published definitions is compiled into the crate
 (`sunspec_kit::models()`, 112 models, revision in `DEFINITIONS`), and one decoder serves
 them all. A point is either decoded with its scale factor and not-implemented value
 applied, or refused with an error that names the model, the point's path and its address.
-There is no third outcome: no raw register passed off as a value.
 
 ## Paths
 
@@ -42,11 +44,35 @@ without rounding (`2310 × 10⁻¹` is `231.0`), and `to_f64()` converts when yo
 ## Not implemented
 
 Each type has a value that means "this device does not implement the point" (DIM v1.2
-§6.4): `0x8000` for int16, `0xFFFF` for uint16 and enum16, `0` for accumulators, NaN for
-floats, all zeros for strings and addresses. sunspec-kit also treats a value outside the
+§6.4): `0x8000` for int16, `0xFFFF` for uint16 and enum16, NaN for floats, all zeros for
+strings and addresses. sunspec-kit also treats a value outside the
 type's range as not implemented, as the specification prescribes for bitfields (a set
 most significant bit). The result is `Error::NotImplemented`, and `is_not_implemented()`
 tells it apart from real errors. A pad register is never a value.
+
+## Accumulators at zero
+
+An accumulator (acc16, acc32, acc64) has no such value: zero is in its range and also means
+"not accumulated" (§6.4). The definition and the scale factor decide:
+
+| Accumulator at zero | Result |
+|---|---|
+| mandatory: `WH` (101–103), `TotWhExp` and `TotWhImp` (201–204, 220) | the value 0, because a mandatory point always has a valid value (§4.2.11) |
+| optional: per-phase, VAh and varh counters, `DCWH`, … | `Error::NotAccumulated`: nothing counted, or not implemented |
+| scale factor not implemented | `Error::NotImplemented` |
+| scale factor missing or out of range | `Error::Scale` |
+
+Where you know the device has an optional counter, read it as zero:
+
+```rust
+let exported = match meter.get("TotWhExpPhA") {
+    Err(e) if e.is_not_accumulated() => 0.0,
+    other => other?.as_f64().unwrap_or_default(),
+};
+```
+
+Float models (111–113, 211–214) and the uint64 counters of model 701 have a
+not-implemented value of their own, so their zero is always a value.
 
 ## Scale factors
 
@@ -61,7 +87,8 @@ with `Error::Scale` when the scale factor is
 | `OutOfRange(sf)` | outside −10..10 |
 
 An out-of-range scale factor is not clamped to the nearest legal value: that would turn a
-device fault into a plausible wrong number.
+device fault into a plausible wrong number. Reading the `sunssf` point itself gives the same
+error.
 
 ## Repeating groups and lengths
 
@@ -92,13 +119,6 @@ let who = Identity::from_model(&common)?;            // manufacturer, model, ver
 ```
 
 `Quantity::models()` lists the models that carry a quantity and `Quantity::unit()` its unit.
-
-## Checked against pysunspec2
-
-Every model of the pinned definitions is checked in CI against pysunspec2 1.3.7 on the
-same deterministic register images: 4,884 points, with not-implemented values, scale
-factors and repeating groups. They agree except for pad registers, which pysunspec2
-returns as `0x8000` and sunspec-kit never as a value.
 
 ## Cost
 

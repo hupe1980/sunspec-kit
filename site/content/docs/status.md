@@ -1,7 +1,10 @@
 +++
 title = "Scope and testing"
-description = "What sunspec-kit implements, how it is tested, and what is not in scope."
+description = "The SunSpec models, values, controls and transports sunspec-kit implements, how each is tested, and what is out of scope."
 weight = 80
+
+[extra]
+head_title = "Supported SunSpec models and testing"
 +++
 
 Until 1.0, a minor version may change the API; the changelog says how.
@@ -12,7 +15,7 @@ Until 1.0, a minor version may change the API; the changelog says how.
 |---|---|
 | Discovery | the `SunS` marker at 40000, 50000 and 0; the model chain to the end model, bounded by a model budget; a sans-I/O state machine and a blocking loop |
 | Models | all 112 models of the SunSpec Alliance's published definitions, `sunspec/models` at commit `90b4a331` (2026-08-20) |
-| Decoding | every point type; scale factors from the enclosing groups; not-implemented values and out-of-range values refused; repeating and nested groups; tolerant of lengths and counts that disagree, with warnings |
+| Decoding | every point type; scale factors from the enclosing groups; not-implemented values and out-of-range values refused; a mandatory accumulator at zero read as zero, an optional one told apart; repeating and nested groups; tolerant of lengths and counts that disagree, with warnings |
 | Values | exact `Decimal`, enum and bitfield symbols, text, addresses; `Quantity` across model families; `Identity` from model 1 |
 | Controls | `PowerLimit` (704, 123), `PowerSetpoint` (704); `Curve` for volt-var (705), volt-watt (706), watt-var (712) and trips (707–710), `FrequencyDroop` (711), adopted and verified; `StorageLimit` (124), `BatteryReserve` (802, 124); `Release`; plans of any writable points, checked, ordered, contiguous registers in one request, `sync` groups written whole |
 | Transport | the `Transport` trait; `Device` with chunked reads, step-by-step writes without retries, verification by re-read; `Image` as a simulated device; modbus-kit 0.3 behind the `modbus-kit` feature: TCP, TLS, gateways, RTU |
@@ -21,8 +24,10 @@ Until 1.0, a minor version may change the API; the changelog says how.
 
 ## How it is tested
 
-- Decoding against pysunspec2 1.3.7 for every model, 4,884 points.
+- Decoding against pysunspec2 1.3.7 for every model, 4,884 points, with
+  [two differences](@/docs/comparison.md#tested-together).
 - Boundary cases from the specification's encodings: every type's not-implemented value,
+  every accumulator at zero,
   scale-factor range, string padding, lengths that disagree.
 - Property tests: arbitrary register images never panic, and the work stays bounded.
 - Every writable point of every model planned, applied and decoded back.

@@ -4,7 +4,8 @@
 //! Every model of the SunSpec Alliance's published definitions is here, generated from a pinned
 //! revision ([`DEFINITIONS`]). The crate does no I/O: it tells you which registers to read,
 //! decodes what you read, and turns controls into register writes. Your Modbus client moves the
-//! bytes; with the `modbus-kit` feature, [`modbus-kit`](https://docs.rs/modbus-kit)'s clients do.
+//! bytes; with the `modbus-kit` feature, [`modbus-kit`](https://docs.rs/modbus-kit)'s clients do,
+//! re-exported as `sunspec_kit::modbus_kit`.
 //!
 //! ```
 //! use sunspec_kit::{Image, Quantity};
@@ -49,8 +50,7 @@ mod error;
 mod generated;
 mod image;
 #[cfg(feature = "modbus-kit")]
-#[cfg_attr(docsrs, doc(cfg(feature = "modbus-kit")))]
-pub mod modbus_kit;
+mod modbus;
 mod model;
 mod quantity;
 mod storage;
@@ -58,6 +58,10 @@ mod transport;
 mod value;
 mod write;
 
+/// The modbus-kit crate, whose blocking clients are [`Transport`]s.
+#[cfg(feature = "modbus-kit")]
+#[cfg_attr(docsrs, doc(cfg(feature = "modbus-kit")))]
+pub use ::modbus_kit;
 pub use control::{Control, PowerLimit, PowerSetpoint, Release};
 pub use curve::{Curve, FrequencyDroop, Reference, Trip, TripKind};
 pub use def::{Count, DEFINITIONS, GroupDef, ModelDef, PointDef, PointType, Scale, Symbol, model, models};

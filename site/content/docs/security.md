@@ -1,7 +1,10 @@
 +++
 title = "Security"
-description = "What sunspec-kit guarantees on hostile register images and before it writes to a device, and how to run controls safely: reversion timers, indeterminate outcomes, Secure SunSpec Modbus with roles."
+description = "What sunspec-kit guarantees on hostile registers and before a write, and how to deploy it: reversion timers, indeterminate outcomes, TLS with roles."
 weight = 60
+
+[extra]
+head_title = "SunSpec Modbus security: untrusted input, safe writes, TLS"
 +++
 
 A SunSpec device is two things at once: an input you cannot trust (its registers are

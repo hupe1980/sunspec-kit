@@ -1,24 +1,5 @@
-//! [`Transport`] for [`modbus-kit`](https://docs.rs/modbus-kit)'s blocking clients: every
-//! `TcpClient`, plain or over TLS, and every unit of any client (a TCP gateway's units, an
-//! RTU bus's devices).
-//!
-//! ```no_run
-//! use modbus_kit::TcpClient;
-//! use sunspec_kit::{Device, PowerLimit};
-//!
-//! let client = TcpClient::connect("192.0.2.10:502", 1)?;
-//! let mut device = Device::new(client);
-//! let inventory = device.discover()?;
-//! println!("{inventory}");
-//! let report = device.control(&inventory, &PowerLimit::percent(60.0).revert_after(900))?;
-//! println!("{report}");
-//! # Ok::<(), Box<dyn std::error::Error>>(())
-//! ```
-//!
-//! An RTU bus addresses each device by unit: `Device::new(rtu.unit(3))`. Secure SunSpec
-//! Modbus (TLS on port 802) uses `TcpClient::connect_with` and a TLS stream of your choice;
-//! the guide at <https://hupe1980.github.io/sunspec-kit/docs/transports/> shows it with
-//! rustls.
+//! [`Transport`] for modbus-kit's blocking clients: every `TcpClient`, plain or over TLS, and
+//! every unit of any client (a TCP gateway's units, an RTU bus's devices).
 
 use crate::transport::{Failure, Transport};
 use alloc::vec::Vec;

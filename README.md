@@ -9,8 +9,12 @@
 
 **[Documentation](https://hupe1980.github.io/sunspec-kit/) · [API reference](https://docs.rs/sunspec-kit)**
 
+```sh
+cargo add sunspec-kit --features modbus-kit
+```
+
 ```rust,no_run
-use modbus_kit::TcpClient;
+use sunspec_kit::modbus_kit::TcpClient;
 use sunspec_kit::{Device, PowerLimit, Quantity};
 
 let mut device = Device::new(TcpClient::connect("192.0.2.10:502", 1)?);
@@ -29,7 +33,8 @@ assert!(report.is_verified());
 
 - **Decoded or refused.** Every point comes with its scale factor and not-implemented value
   applied, as an exact `Decimal`, or as an error that names the model, the point and its
-  register address. Never a raw register that looks like a value.
+  register address. Never a raw register that looks like a value. An energy total at zero
+  reads as zero; an optional counter at zero says that it may not be implemented.
 - **Every model.** All 112 models of the SunSpec Alliance's published definitions, at a
   pinned commit, through one decoder; paths like `Crv[0].Pt[2].V` reach any point.
 - **Real devices.** Lengths and repeat counts that disagree with the definitions are read
@@ -45,8 +50,8 @@ assert!(report.is_verified());
 - **Secure SunSpec Modbus.** Over modbus-kit with your TLS stream (port 802, mutual TLS,
   role certificates), tested end to end; a role refusal (exception 01) is reported as one,
   never as the end of a model chain.
-- **Checked against pysunspec2**, the SunSpec Alliance's reference, on every model: 4,884
-  points agree.
+- **Checked against pysunspec2**, the SunSpec Alliance's reference: 4,884 points across
+  every model, with [two documented differences](https://hupe1980.github.io/sunspec-kit/docs/comparison/#tested-together).
 
 ## Without a device
 
@@ -72,7 +77,7 @@ real one.
 
 | Feature | Adds |
 |---|---|
-| `modbus-kit` | `Transport` for modbus-kit 0.3's `TcpClient` (plain or TLS) and every unit of any client (`client.unit(n)`, RTU included); needs `std` |
+| `modbus-kit` | `sunspec_kit::modbus_kit`, and `Transport` for modbus-kit 0.3's `TcpClient` (plain or TLS) and every unit of any client (`client.unit(n)`, RTU included); needs `std` |
 
 MSRV 1.85. The core builds for bare-metal targets with an allocator.
 

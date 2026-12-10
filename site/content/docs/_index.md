@@ -1,6 +1,6 @@
 +++
 title = "Documentation"
-description = "Guides for sunspec-kit, SunSpec for Rust: discover devices, decode models with scale factors, set power limits, volt-var curves and battery limits, connect over Modbus TCP, TLS or RTU."
+description = "Guides for SunSpec in Rust with sunspec-kit: discover devices, decode models, set power limits, curves and battery limits over Modbus TCP, TLS or RTU."
 sort_by = "weight"
 template = "section.html"
 page_template = "page.html"

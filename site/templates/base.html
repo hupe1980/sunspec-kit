@@ -1,6 +1,5 @@
-{#- The one page skeleton. Children override the head blocks; nothing else varies.
-    No JavaScript, no web fonts, no external requests: a documentation page that needs a
-    network round trip to be legible is a documentation page that is sometimes not. -#}
+{#- The page skeleton; children override the head blocks. No JavaScript, web fonts or
+    external requests. -#}
 <!DOCTYPE html>
 <html lang="{{ config.default_language }}">
 <head>
@@ -15,8 +14,7 @@
 <meta name="theme-color" content="#13161c" media="(prefers-color-scheme: dark)">
 <meta name="author" content="{{ config.author }}">
 
-{#- Open Graph and Twitter: what a shared link shows, which is most of what a reader sees
-    before deciding to open it. The card is a PNG because most platforms ignore SVG. -#}
+{#- Open Graph and Twitter cards. The image is a PNG because most platforms ignore SVG. -#}
 <meta property="og:type" content="{% block head_og_type %}website{% endblock %}">
 <meta property="og:site_name" content="{{ config.title }}">
 <meta property="og:title" content="{% block head_og_title %}{{ config.title }}: SunSpec information models for Rust{% endblock %}">
@@ -52,7 +50,7 @@
   "license": ["https://spdx.org/licenses/MIT.html", "https://spdx.org/licenses/Apache-2.0.html"],
   "url": {{ (config.base_url ~ "/") | json_encode | safe }},
   "version": {{ config.extra.version | json_encode | safe }},
-  "keywords": "SunSpec, SunSpec Modbus, information model, inverter, battery, energy meter, DER, IEEE 1547, volt-var, frequency droop, battery storage, Secure SunSpec Modbus, Modbus, Rust, sans-I/O"
+  "keywords": "SunSpec, SunSpec Modbus, Rust SunSpec library, information model, inverter, battery, energy meter, DER, IEEE 1547, volt-var, frequency droop, battery storage, Secure SunSpec Modbus, Modbus, Rust, sans-I/O"
 }
 </script>
 {% endblock %}

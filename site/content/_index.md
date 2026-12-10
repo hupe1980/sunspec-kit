@@ -45,6 +45,10 @@ q = "What happens when a device reports a value as not implemented?"
 a = "You get an error that names the model, the point and its register address, never a number. The same holds for a missing or out-of-range scale factor: sunspec-kit does not guess."
 
 [[extra.faq]]
+q = "Why does a SunSpec energy counter read 0 or not implemented?"
+a = "SunSpec accumulators (acc16, acc32, acc64) use 0 for 'not accumulated', so the register alone cannot say whether a counter is at zero or missing. A mandatory total such as WH, TotWhExp or TotWhImp always has a valid value, so sunspec-kit reads its zero as 0 Wh. An optional counter, such as a per-phase total, is refused with Error::NotAccumulated, and you decide."
+
+[[extra.faq]]
 q = "Is it safe to write controls with it?"
 a = "Every write is checked against the point's type, range, scale factor and access before it is sent, written in the order the DER specification requires, and read back. A write that got no answer is reported as indeterminate and never retried blindly."
 
@@ -70,7 +74,7 @@ a = "It is an independent implementation. sunspec-kit is sans-I/O and `no_std`, 
 +++
 
 ```rust
-use modbus_kit::TcpClient;
+use sunspec_kit::modbus_kit::TcpClient;
 use sunspec_kit::{Device, PowerLimit, Quantity};
 
 let mut device = Device::new(TcpClient::connect("192.0.2.10:502", 1)?);

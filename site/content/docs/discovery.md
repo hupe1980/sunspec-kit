@@ -1,7 +1,10 @@
 +++
 title = "Discovery"
-description = "How sunspec-kit finds the SunS marker and walks the model chain, with a bounded number of reads, and how to drive discovery from your own Modbus client."
+description = "How sunspec-kit finds the SunS marker and walks the model chain in a bounded number of reads, and how to drive it from your own Modbus client."
 weight = 20
+
+[extra]
+head_title = "SunSpec model discovery: the SunS marker and model chain"
 +++
 
 A SunSpec device starts its map with the marker `SunS` (`0x5375 0x6E53`) at one of three

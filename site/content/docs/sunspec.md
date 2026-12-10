@@ -1,15 +1,19 @@
 +++
 title = "SunSpec in five minutes"
-description = "What SunSpec is: Modbus registers, the SunS marker, the model chain, points, scale factors, not-implemented values, DER controls and Secure SunSpec Modbus."
+description = "SunSpec Modbus explained: the SunS marker, the model chain, points, scale factors, not-implemented values, DER controls and Secure SunSpec Modbus."
 weight = 5
+
+[extra]
+head_title = "What is SunSpec Modbus? Models, scale factors, controls"
 +++
 
 SunSpec is an open standard from the [SunSpec Alliance](https://sunspec.org) that gives
 solar inverters, batteries, meters and DER controllers one shared register layout over
 Modbus. A client that speaks SunSpec can read and control a device from any vendor without a
 vendor-specific register map. This page covers the parts of the standard sunspec-kit works
-with; the [Device Information Model Specification](https://github.com/sunspec/models) (DIM
-v1.2, SunSpec Alliance, 2024) is the normative source.
+with; the [Device Information Model Specification](https://sunspec.org/specifications/) (DIM
+v1.2, SunSpec Alliance, 2024) is the normative source, and
+[sunspec/models](https://github.com/sunspec/models) holds the model definitions.
 
 ## Modbus registers
 
@@ -50,7 +54,7 @@ in model 705. sunspec-kit names every point by a path like `W` or `Crv[0].Pt[2].
 ## Scale factors
 
 Most measurements are integers with a separate *scale factor*: a `sunssf` point holding a
-power of ten between −10 and 10 (DIM §6.4.1). The value is `register × 10^sf`, so
+power of ten between −10 and 10 (DIM §6.4.8). The value is `register × 10^sf`, so
 `W = 2310` with `W_SF = -1` means 231.0 W. The scale factor can change at run time, so it is
 read together with the value. Using the raw register is the most common SunSpec bug;
 sunspec-kit always applies the factor and refuses the value when the factor is missing or out
@@ -59,10 +63,14 @@ of range.
 ## Not-implemented values
 
 A device leaves an optional point it does not support at a reserved *not-implemented* value
-(DIM §6.4): `0x8000` for `int16` and `sunssf`, `0xFFFF` for `uint16` and `enum16`, `0` for
-accumulators, NaN for floats, all zeros for strings. These look like real numbers:
+(DIM §6.4): `0x8000` for `int16` and `sunssf`, `0xFFFF` for `uint16` and `enum16`, NaN
+for floats, all zeros for strings. These look like real numbers:
 `0xFFFF` read as watts is 65535 W. sunspec-kit reports such a point as not implemented, with
 the model, point and register address, and prints it as `—`.
+
+Accumulators (`acc32` energy counters and the like) are the exception: their zero can be a count
+or a missing counter. [Accumulators at zero](@/docs/decoding.md#accumulators-at-zero) says how
+sunspec-kit tells them apart.
 
 ## DER controls
 

@@ -34,6 +34,8 @@ fn every_not_implemented_value_is_refused() {
             }
             match p.value() {
                 Err(Error::NotImplemented { .. }) => {}
+                // Without a scale factor, nothing tells an accumulator's zero from absence.
+                Err(Error::NotAccumulated { .. }) if is_accumulator(ty) && p.def().scale.is_none() => {}
                 other => panic!("model {} {}: {ty:?} gave {other:?}", def.id, p.path()),
             }
         }
@@ -59,13 +61,95 @@ fn integer_sentinels_and_extremes() {
     }
 }
 
+const fn is_accumulator(ty: PointType) -> bool {
+    matches!(ty, PointType::Acc16 | PointType::Acc32 | PointType::Acc64)
+}
+
+/// `model` with every register of every scale factor set to `raw`.
+fn with_scale_factors(model: &Model, raw: i16) -> Model {
+    let mut words = model.words().to_vec();
+    for p in model.points().filter(|p| p.def().ty == PointType::Sunssf) {
+        words[usize::from(p.address() - model.address())] = u16::from_ne_bytes(raw.to_ne_bytes());
+    }
+    Model::new(model.address(), words).unwrap()
+}
+
+/// DIM v1.2 §4.2.11: a mandatory point always has a valid value; an optional one may not.
 #[test]
-fn accumulators_of_zero_are_not_accumulated() {
-    let mut m = blank(103);
-    m.set("WH_SF", 0).unwrap();
-    assert!(m.get("WH").unwrap_err().is_not_implemented());
-    m.set("WH", 1).unwrap();
-    assert_eq!(m.get("WH").unwrap().to_string(), "1");
+fn an_accumulator_at_zero_is_a_value_when_mandatory_and_ambiguous_when_not() {
+    let (mut mandatory, mut optional) = (0, 0);
+    for def in sunspec_kit::models() {
+        let blank = Model::blank(def.id, 0).unwrap();
+        let usable = with_scale_factors(&blank, -1);
+        let broken = with_scale_factors(&blank, 11);
+        for p in usable.points().filter(|p| is_accumulator(p.def().ty)) {
+            let at = format!("model {} {}", def.id, p.path());
+            match p.value() {
+                Ok(v) if p.def().mandatory => {
+                    assert_eq!(v.as_f64(), Some(0.0), "{at}");
+                    mandatory += 1;
+                }
+                Err(e) if !p.def().mandatory => {
+                    assert!(e.is_not_accumulated() && !e.is_not_implemented(), "{at}: {e}");
+                    assert_eq!(e.model(), Some(def.id));
+                    optional += 1;
+                }
+                other => panic!("{at}: {other:?}"),
+            }
+            if p.def().scale.is_some() {
+                assert!(blank.get(&p.path()).unwrap_err().is_not_implemented(), "{at}");
+                assert!(
+                    matches!(
+                        broken.get(&p.path()),
+                        Err(Error::Scale { problem: ScaleProblem::OutOfRange(11), .. })
+                    ),
+                    "{at}"
+                );
+            }
+        }
+    }
+    assert_eq!(mandatory, 13);
+    assert!(optional > 100, "{optional}");
+}
+
+#[test]
+fn a_meter_that_never_exported_reads_zero() {
+    let mut m = blank(203);
+    m.set("TotWh_SF", 1).unwrap();
+    m.set("TotWhImp", 1500).unwrap();
+    assert_eq!(m.quantity(Quantity::AcEnergyExported).unwrap().as_f64(), Some(0.0));
+    assert_eq!(m.quantity(Quantity::AcEnergyImported).unwrap().as_f64(), Some(1500.0));
+
+    let e = m.get("TotWhExpPhA").unwrap_err();
+    assert!(e.is_not_accumulated());
+    assert_eq!(e.to_string(), "model 203: TotWhExpPhA at 40042 is zero: nothing counted, or not implemented");
+    let table = m.to_string();
+    let line = |name: &str| table.lines().find(|l| l.split_whitespace().next() == Some(name)).unwrap();
+    assert!(line("TotWhExp").ends_with(" 0 Wh"), "{table}");
+    assert!(line("TotWhExpPhA").ends_with(" 0 or not implemented"), "{table}");
+    assert!(line("TotVAhExpPhA").ends_with('—'), "{table}");
+
+    // The scale factor lies outside the published registers.
+    let sf = usize::from(m.point("TotWh_SF").unwrap().address() - m.address());
+    let mut words = m.words()[..sf].to_vec();
+    words[1] = u16::try_from(sf - 2).unwrap();
+    let short = Model::new(m.address(), words).unwrap();
+    assert!(matches!(short.get("TotWhExp"), Err(Error::Scale { problem: ScaleProblem::Missing, .. })));
+}
+
+#[test]
+fn a_scale_factor_is_a_value_only_in_its_range() {
+    let m = blank(103);
+    for (raw, valid) in [(-11, false), (-10, true), (0, true), (10, true), (11, false), (i16::MAX, false)] {
+        match with_scale_factors(&m, raw).get("W_SF") {
+            Ok(v) => assert!(valid && v.as_f64() == Some(f64::from(raw)), "{raw}: {v}"),
+            Err(Error::Scale { scale: "W_SF", problem: ScaleProblem::OutOfRange(v), .. }) => {
+                assert!(!valid && v == raw, "{raw}");
+            }
+            Err(e) => panic!("{raw}: {e}"),
+        }
+    }
+    assert!(m.get("W_SF").unwrap_err().is_not_implemented());
 }
 
 #[test]
@@ -92,7 +176,8 @@ fn a_not_implemented_scale_factor_is_refused_by_name() {
 #[test]
 fn an_out_of_range_scale_factor_is_refused_with_its_value() {
     let mut m = blank(103);
-    m.set("W_SF", 11).unwrap();
+    m.set("W_SF", 11).unwrap_err();
+    m = with_scale_factors(&m, 11);
     m.set("W", 0).unwrap_err(); // cannot even encode with it
     let w = m.point("W").unwrap().offset_for_test();
     let mut words = m.words().to_vec();

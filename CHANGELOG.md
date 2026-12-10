@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0 (2026-12-10)
+
+Breaking changes:
+
+- A mandatory accumulator at zero (`WH`, `TotWhExp`, `TotWhImp`) is the value 0 instead of
+  `Error::NotImplemented`: a meter that never exported reads 0 Wh. Its scale factor must be
+  usable (DIM v1.2 §4.2.11, §6.4).
+- An optional accumulator at zero is `Error::NotAccumulated` (`Error::is_not_accumulated`): nothing
+  counted, or not implemented. A printed model shows `0 or not implemented`.
+- A `sunssf` point outside −10..=10 is refused with `Error::Scale` when read, and refused by
+  `Model::set` and `Model::plan`.
+- `sunspec_kit::modbus_kit` is the modbus-kit crate itself: no second dependency, no version to
+  keep in step.
+
+Fixed:
+
+- `Model::set` accepts zero for accumulators.
+
 ## 0.2.0 (2026-12-09)
 
 Breaking changes:

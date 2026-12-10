@@ -60,7 +60,7 @@ fn check(model: &Model, path: &str, expected: &Json) -> Option<String> {
     let point = model.point(path).map_err(|e| e.to_string()).ok()?;
     let ty = point.def().ty;
     let actual = point.value();
-    // The one documented difference: pysunspec2 returns a pad register's 0x8000 as a value;
+    // The first of two reviewed differences: pysunspec2 returns a pad register's 0x8000 as a value;
     // DIM v1.2 §6.4.1 says a pad "always returns 0x8000" and has no meaning, so it is none.
     if ty == PointType::Pad {
         return match (expected.as_u64(), actual) {
@@ -70,7 +70,16 @@ fn check(model: &Model, path: &str, expected: &Json) -> Option<String> {
     }
     if expected.is_null() {
         return match actual {
-            Err(Error::NotImplemented { .. }) => None,
+            Err(Error::NotImplemented { .. } | Error::NotAccumulated { .. }) => None,
+            // The second: pysunspec2 has no value for any accumulator at zero. A mandatory point
+            // always has a valid value (DIM v1.2 §4.2.11), so a mandatory total at zero is zero.
+            Ok(v)
+                if matches!(ty, PointType::Acc16 | PointType::Acc32 | PointType::Acc64)
+                    && point.def().mandatory
+                    && v.as_f64() == Some(0.0) =>
+            {
+                None
+            }
             other => Some(format!("pysunspec2 has no value, we have {other:?}")),
         };
     }

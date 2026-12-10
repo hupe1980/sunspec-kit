@@ -1,7 +1,10 @@
 +++
 title = "Getting started"
-description = "Add sunspec-kit, find the models on a device, read a value with its scale factor, curtail an inverter."
+description = "Read a SunSpec inverter over Modbus TCP in Rust: find its models, decode a value with its scale factor, and curtail it with a verified power limit."
 weight = 10
+
+[extra]
+head_title = "Read a SunSpec inverter in Rust"
 +++
 
 SunSpec is how inverters, batteries and meters describe themselves over Modbus: a chain of
@@ -14,15 +17,15 @@ moves the registers.
 
 ```toml
 [dependencies]
-sunspec-kit = { version = "0.2", features = ["modbus-kit"] }
+sunspec-kit = { version = "0.3", features = ["modbus-kit"] }
 # Without a transport, for your own client or a microcontroller (no_std + alloc):
-# sunspec-kit = "0.2"
+# sunspec-kit = "0.3"
 ```
 
 ## Read a device over Modbus TCP
 
 ```rust
-use modbus_kit::TcpClient;
+use sunspec_kit::modbus_kit::TcpClient;
 use sunspec_kit::{Device, Quantity};
 
 let mut device = Device::new(TcpClient::connect("192.0.2.10:502", 1)?);
@@ -43,7 +46,8 @@ SunSpec at 40000, ended by the end model
     103  inverter_three_phase             at 40070, 50 registers
 ```
 
-A model prints every point with its unit; `—` marks a point the device does not implement:
+A model prints every point with its unit; `—` marks a point the device does not
+implement, `0 or not implemented` an optional counter at zero:
 
 ```text
 model 103 (inverter_three_phase) at 40070, 50 registers
@@ -51,6 +55,7 @@ model 103 (inverter_three_phase) at 40070, 50 registers
   PhVphB   —
   W        7450 W
   Hz       50.01 Hz
+  WH       12345678 Wh
 ```
 
 ## One point, by path

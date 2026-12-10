@@ -1,7 +1,10 @@
 +++
 title = "Controls"
-description = "Curtail, set curves and limit batteries with checked, ordered register writes, read back and verified: power limits, volt-var and other curves, frequency droop, storage limits and reserve."
+description = "Set SunSpec power limits, volt-var and other curves, frequency droop and battery limits with register writes that are checked, ordered and verified."
 weight = 40
+
+[extra]
+head_title = "SunSpec DER controls: power limit, volt-var, battery limits"
 +++
 
 A control is a few register writes in the right order. sunspec-kit builds them as a
