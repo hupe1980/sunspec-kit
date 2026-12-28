@@ -12,21 +12,19 @@ use std::thread;
 use std::time::Duration;
 
 use modbus_kit::server::Handler;
-use modbus_kit::{Exception, Span, TcpClient, TcpServer, UnitId, pdu::Words};
+use modbus_kit::{Exception, Request, Span, TcpClient, TcpServer, UnitId, pdu::Words};
 use rcgen::{
     BasicConstraints, CertificateParams, CertifiedIssuer, CustomExtension, ExtendedKeyUsagePurpose, IsCa,
     KeyPair, KeyUsagePurpose,
 };
-use rustls::client::danger::HandshakeSignatureValid;
 use rustls::crypto::CryptoProvider;
 use rustls::crypto::aws_lc_rs::{cipher_suite, default_provider};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, UnixTime};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::server::WebPkiClientVerifier;
-use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::version::{TLS12, TLS13};
 use rustls::{
-    ClientConfig, ClientConnection, DigitallySignedStruct, DistinguishedName, RootCertStore, ServerConfig,
-    ServerConnection, SignatureScheme, StreamOwned, SupportedCipherSuite, SupportedProtocolVersion,
+    ClientConfig, ClientConnection, RootCertStore, ServerConfig, ServerConnection, StreamOwned,
+    SupportedCipherSuite, SupportedProtocolVersion,
 };
 use sunspec_kit::{Device, DeviceError, Image, Model, PowerLimit, Quantity, StepOutcome};
 
@@ -84,66 +82,20 @@ fn role_of(cert: &CertificateDer<'_>) -> Option<String> {
     }
 }
 
-/// `WebPKI` client verification that also extracts the role (SunSpecTCP-39) for the device.
-#[derive(Debug)]
-struct RoleVerifier {
-    inner: Arc<dyn ClientCertVerifier>,
-    role: Arc<Mutex<Option<String>>>,
+/// Whether a client may make `request`: any role reads, only roles that may control write, and
+/// no role means no access (SunSpecTCP-32, -39).
+fn admits(tls: &ServerConnection, request: &Request<'_>) -> bool {
+    let role = tls.peer_certificates().and_then(|chain| role_of(chain.first()?));
+    role.is_some_and(|r| request.is_read_only() || MAY_CONTROL.contains(&r.as_str()))
 }
 
-impl ClientCertVerifier for RoleVerifier {
-    fn root_hint_subjects(&self) -> &[DistinguishedName] {
-        self.inner.root_hint_subjects()
-    }
-
-    fn verify_client_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        intermediates: &[CertificateDer<'_>],
-        now: UnixTime,
-    ) -> Result<ClientCertVerified, rustls::Error> {
-        self.inner.verify_client_cert(end_entity, intermediates, now)?;
-        *self.role.lock().unwrap() = role_of(end_entity);
-        Ok(ClientCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.inner.verify_tls12_signature(message, cert, dss)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.inner.verify_tls13_signature(message, cert, dss)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.inner.supported_verify_schemes()
-    }
-}
-
-/// A SunSpec device that reads for every role and writes only for roles that may control;
-/// any other request is refused with 01 (SunSpecTCP-32, -40). It counts what reached it.
+/// A SunSpec device; [`admits`] decides which requests reach it.
 struct SecureSim {
     image: Image,
-    role: Arc<Mutex<Option<String>>>,
-    requests: Arc<Mutex<usize>>,
 }
 
 impl Handler for SecureSim {
     fn read_holding_registers(&mut self, _: UnitId, span: Span, out: &mut [u16]) -> Result<(), Exception> {
-        *self.requests.lock().unwrap() += 1;
-        if self.role.lock().unwrap().is_none() {
-            return Err(Exception::IllegalFunction);
-        }
         let words = self
             .image
             .read(sunspec_kit::Read { address: span.address(), count: span.count() })
@@ -153,11 +105,6 @@ impl Handler for SecureSim {
     }
 
     fn write_registers(&mut self, _: UnitId, address: u16, values: Words<'_>) -> Result<(), Exception> {
-        *self.requests.lock().unwrap() += 1;
-        let role = self.role.lock().unwrap().clone();
-        if !role.is_some_and(|r| MAY_CONTROL.contains(&r.as_str())) {
-            return Err(Exception::IllegalFunction);
-        }
         let words: Vec<u16> = values.iter().collect();
         self.image
             .read(sunspec_kit::Read { address, count: words.len() as u16 })
@@ -199,24 +146,24 @@ fn secure_device_with(
     pki: &Pki,
     builder: rustls::ConfigBuilder<ServerConfig, rustls::WantsVerifier>,
 ) -> (SocketAddr, Arc<Mutex<usize>>) {
-    let role = Arc::new(Mutex::new(None));
     let requests = Arc::new(Mutex::new(0));
-    let verifier = RoleVerifier {
-        inner: WebPkiClientVerifier::builder(roots(&pki.ca)).build().unwrap(),
-        role: Arc::clone(&role),
-    };
+    let counted = Arc::clone(&requests);
+    let verifier = WebPkiClientVerifier::builder(roots(&pki.ca)).build().unwrap();
     let (chain, key) = (pki.device.0.clone(), pki.device.1.clone_key());
-    let mut config =
-        builder.with_client_cert_verifier(Arc::new(verifier)).with_single_cert(chain, key).unwrap();
+    let mut config = builder.with_client_cert_verifier(verifier).with_single_cert(chain, key).unwrap();
     config.max_fragment_size = Some(512);
     let config = Arc::new(config);
     let server = TcpServer::bind("127.0.0.1:0").unwrap();
     let addr = server.local_addr().unwrap();
-    let sim = Arc::new(Mutex::new(SecureSim { image: inverter(), role, requests: Arc::clone(&requests) }));
+    let sim = Arc::new(Mutex::new(SecureSim { image: inverter() }));
     thread::spawn(move || {
-        server.serve_with(&sim, move |tcp| {
+        let wrap = move |tcp| {
             let tls = ServerConnection::new(Arc::clone(&config)).map_err(io::Error::other)?;
             Ok(StreamOwned::new(tls, tcp))
+        };
+        server.serve_with(&sim, wrap, move |tls, _, request| {
+            *counted.lock().unwrap() += 1;
+            admits(&tls.conn, request)
         })
     });
     (addr, requests)
@@ -308,7 +255,7 @@ fn a_constrained_device_works_on_the_required_gcm_suites_with_512_byte_records()
         assert!(inventory.is_complete(), "{inventory}");
         let report = device.control(&inventory, &PowerLimit::percent(60.0)).unwrap();
         assert!(report.is_verified(), "{report}");
-        let negotiated = device.transport().get_ref().conn.negotiated_cipher_suite();
+        let negotiated = device.transport().get_ref().unwrap().conn.negotiated_cipher_suite();
         assert_eq!(negotiated.map(|s| s.suite()), Some(suite.suite()));
     }
 }

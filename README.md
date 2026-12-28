@@ -92,7 +92,7 @@ real one.
 
 | Feature | Adds |
 |---|---|
-| `modbus-kit` | `sunspec_kit::modbus_kit`, and `Transport` for modbus-kit 0.3's `TcpClient` (plain or TLS) and every unit of any client (`client.unit(n)`, RTU included); needs `std` |
+| `modbus-kit` | `sunspec_kit::modbus_kit`, and `Transport` for modbus-kit 0.4's `TcpClient` (plain or TLS) and every unit of any client (`client.unit(n)`, RTU included); needs `std` |
 
 MSRV 1.85. The core builds for bare-metal targets with an allocator.
 

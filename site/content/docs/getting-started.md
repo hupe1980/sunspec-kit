@@ -17,9 +17,9 @@ moves the registers.
 
 ```toml
 [dependencies]
-sunspec-kit = { version = "0.4", features = ["modbus-kit"] }
+sunspec-kit = { version = "0.5", features = ["modbus-kit"] }
 # Without a transport, for your own client or a microcontroller (no_std + alloc):
-# sunspec-kit = "0.4"
+# sunspec-kit = "0.5"
 ```
 
 ## Read a device over Modbus TCP

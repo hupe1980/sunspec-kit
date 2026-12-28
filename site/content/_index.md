@@ -34,7 +34,7 @@ link = "@/docs/security.md"
 
 [[extra.faq]]
 q = "What is sunspec-kit?"
-a = "A Rust library for SunSpec, the information models inverters, batteries and meters expose over Modbus: it finds the models on a device, decodes them with their scale factors, and builds DER control writes, without doing any I/O itself."
+a = "A Rust library for SunSpec, the information models inverters, batteries and meters expose over Modbus: it finds the models on a device, decodes them with their scale factors, and builds checked DER control writes. It does no I/O itself, so any Modbus client fits, blocking or async."
 
 [[extra.faq]]
 q = "Which devices does it work with?"
@@ -78,7 +78,7 @@ a = "Yes. The core is sans-I/O and no_std with alloc, and needs no runtime. Asyn
 
 [[extra.faq]]
 q = "How does it relate to the sunspec crate?"
-a = "It is an independent implementation. sunspec-kit is sans-I/O and `no_std`, works with any Modbus client, applies scale factors and refuses not-implemented values for you, and plans checked DER controls. The `sunspec` crate generates a struct per model with an async client trait and a tokio-modbus adapter, and leaves scale factors to the caller. The comparison page has the detail."
+a = "It is an independent implementation. sunspec-kit is sans-I/O and no_std, works with any Modbus client, applies scale factors and refuses not-implemented values for you, and plans checked DER controls. The sunspec crate generates a struct per model with an async client trait and a tokio-modbus adapter, and leaves scale factors to the caller. The comparison page has the detail."
 +++
 
 ```rust
@@ -88,7 +88,7 @@ use sunspec_kit::{Device, PowerLimit, Quantity};
 let mut device = Device::new(TcpClient::connect("192.0.2.10:502", 1)?);
 let inventory = device.discover()?;
 
-let inverter = device.read(inventory.first_of(&[103, 101, 701]).ok_or("no inverter")?)?;
+let inverter = device.read(inventory.first_of(&[103, 102, 101, 701]).ok_or("no inverter")?)?;
 println!("{} W", inverter.quantity(Quantity::AcPower)?); // W × 10^W_SF, exact
 
 // 60 %, back to normal after 15 minutes unless renewed.

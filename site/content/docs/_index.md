@@ -4,6 +4,9 @@ description = "Guides for SunSpec in Rust with sunspec-kit: discover devices, de
 sort_by = "weight"
 template = "section.html"
 page_template = "page.html"
+
+[extra]
+head_title = "SunSpec Modbus in Rust: guides"
 +++
 
 New to SunSpec? [SunSpec in five minutes](@/docs/sunspec.md) explains registers, models, scale factors

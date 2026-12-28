@@ -43,6 +43,6 @@ values, scale factors and repeating groups. There are two differences:
 - **Mandatory accumulators at zero**: pysunspec2 has no value; sunspec-kit reads 0, because a
   mandatory point always has a valid value (§4.2.11).
 
-[Interoperability](@/docs/interop.md) has the tests over Modbus TCP. No code is shared: sunspec-kit is generated from the SunSpec Alliance's published
-definitions and written against the specification; the other libraries are references
-for results only.
+[Interoperability](@/docs/interop.md) has the tests over Modbus TCP. No code is shared:
+sunspec-kit is generated from the SunSpec Alliance's published definitions and written against
+the specification; the other libraries are references for results only.

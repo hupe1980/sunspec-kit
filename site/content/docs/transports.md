@@ -12,7 +12,7 @@ async client, or drive its parts yourself.
 
 ## modbus-kit
 
-With the `modbus-kit` feature, [modbus-kit](https://docs.rs/modbus-kit) 0.3's blocking
+With the `modbus-kit` feature, [modbus-kit](https://docs.rs/modbus-kit) 0.4's blocking
 clients are transports: every `TcpClient`, plain or over TLS, and every unit of any client.
 The crate is re-exported as `sunspec_kit::modbus_kit`, so you need no second dependency.
 
@@ -35,6 +35,10 @@ let mut meter = Device::new(bus.unit(3));
 A Modbus exception becomes a refusal (`Failure::Refused(code)`), anything else a failure
 (`Failure::Failed`): the difference that lets discovery skip a base address that is not
 mapped, but stop on a timeout.
+
+**Lost connections.** `TcpClient` opens a new connection before the next request after an I/O
+error, after three timeouts without a byte, or, over plain TCP, when the device has closed an idle
+one. Over TLS, the first request after an idle close fails. No request is sent twice.
 
 ## Secure SunSpec Modbus
 
@@ -84,8 +88,8 @@ role certificates and a device that authorizes by role.
 and `…_AES_128_CCM_8`, and for TLS 1.3 `AES_128_GCM_SHA256` (§3.1). rustls has no CCM
 suites, so it connects through GCM, which needs the device to hold an ECDSA certificate.
 A device may also accept TLS records of only 512 bytes (SunSpecTCP-59). rustls does not
-negotiate a smaller record size, so `max_fragment_size` keeps the records it sends at 512 bytes. `tests/secure.rs` runs both suites
-against a device restricted to them.
+negotiate a smaller record size, so `max_fragment_size` keeps the records it sends at 512
+bytes. `tests/secure.rs` runs both suites against a device restricted to them.
 
 **Roles.** Every device supports `ReadOnlySunSpec` (read everything, write nothing),
 `GridServiceSunSpec` (write commanded and autonomous DER functions, not protection or

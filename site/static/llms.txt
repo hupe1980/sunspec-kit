@@ -1,6 +1,6 @@
 # sunspec-kit
 
-> SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls for inverters, batteries and meters. no_std + alloc, MIT OR Apache-2.0.
+> SunSpec Modbus for Rust, sans-I/O, blocking or async: device discovery, model decoding with scale factors, and checked DER controls for inverters, batteries and meters. no_std + alloc, MIT OR Apache-2.0.
 
 - Models: all 112 of the SunSpec Alliance's published definitions are built in.
 - Decoding: a point comes with its scale factor and not-implemented value applied, or as an error naming model, point and address. A mandatory accumulator at zero (WH, TotWhExp, TotWhImp) is 0; an optional one is Error::NotAccumulated.

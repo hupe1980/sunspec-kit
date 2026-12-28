@@ -17,7 +17,7 @@ Until 1.0, a minor version may change the API; the changelog says how.
 | [Models](@/docs/decoding.md) | all 112 of the SunSpec Alliance's published definitions, `sunspec/models` at commit `90b4a331` (2026-08-20) |
 | [Decoding](@/docs/decoding.md) | every point type, with scale factors, not-implemented values and repeating groups |
 | [Controls](@/docs/controls.md) | models 123, 124, 703–712 and 802; any other writable point by path |
-| [Transports](@/docs/transports.md) | any blocking or async client; modbus-kit 0.3 built in: TCP, TLS, gateways, RTU |
+| [Transports](@/docs/transports.md) | any blocking or async client; modbus-kit 0.4 built in: TCP, TLS, gateways, RTU |
 | [Secure SunSpec Modbus](@/docs/transports.md#secure-sunspec-modbus) | mutual TLS with role certificates, over your TLS stream |
 | Targets | `no_std` with `alloc`, MSRV 1.85, `unsafe` forbidden, no required dependencies |
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 (2026-12-28)
+
+Breaking changes:
+
+- The `modbus-kit` feature needs modbus-kit 0.4, re-exported as `sunspec_kit::modbus_kit`;
+  sunspec-kit's own API is unchanged. `TcpClient::connect` takes `"host:502"` or a `SocketAddr`, no
+  longer a `(host, port)` pair; `get_ref`, `get_mut` and `into_inner` return an `Option`. The
+  [modbus-kit changelog](https://github.com/hupe1980/modbus-kit/blob/main/CHANGELOG.md) has the rest.
+
+Fixed, through modbus-kit 0.4:
+
+- Over plain TCP, a connection the device closed while idle is reopened before the next request instead
+  of failing it.
+- A connection that went silent is reopened after three timeouts without a byte.
+
 ## 0.4.0 (2026-12-28)
 
 Breaking changes:
