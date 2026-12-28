@@ -2,7 +2,11 @@
 
 > SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls for inverters, batteries and meters. no_std + alloc, MIT OR Apache-2.0.
 
-All 112 models of the SunSpec Alliance's published definitions are built in. A point is decoded with its scale factor and not-implemented value applied, or refused with an error naming the model, point and address. A mandatory accumulator at zero (WH, TotWhExp, TotWhImp) is the value 0; an optional one is Error::NotAccumulated. Controls (PowerLimit, PowerSetpoint, curves for volt-var, volt-watt, watt-var and trips with verified adoption, FrequencyDroop, StorageLimit, BatteryReserve, Release, or plans of any writable points) are checked before sending, written in the order the DER specification requires, and verified by re-read. A `Transport` trait connects any Modbus client; the `modbus-kit` feature adds modbus-kit's clients, re-exported as sunspec_kit::modbus_kit: TCP, TLS (Secure SunSpec Modbus, port 802, role certificates), gateways and RTU.
+- Models: all 112 of the SunSpec Alliance's published definitions are built in.
+- Decoding: a point comes with its scale factor and not-implemented value applied, or as an error naming model, point and address. A mandatory accumulator at zero (WH, TotWhExp, TotWhImp) is 0; an optional one is Error::NotAccumulated.
+- Controls: PowerLimit, PowerSetpoint, PowerFactor, ReactivePower, Connection, Curve (volt-var, volt-watt, watt-var, trip), FrequencyDroop, StorageLimit, BatteryReserve, Release, or a plan of any writable points. Checked before sending, written in the order the DER specification requires, verified by re-read. Limits round down.
+- Clients: implement Transport (Device) or AsyncTransport (AsyncDevice; tokio-modbus in examples/tokio.rs), or enable the modbus-kit feature for TCP, TLS (Secure SunSpec Modbus, port 802, role certificates), gateways and RTU as sunspec_kit::modbus_kit.
+- Tested with pysunspec2 and cB-Sigma's sunspec over Modbus TCP, as client and as device. Not tested against physical devices; not certified.
 
 ## Use
 
@@ -28,11 +32,12 @@ assert!(report.is_verified());
 - [Getting started](https://hupe1980.github.io/sunspec-kit/docs/getting-started/): read a device, decode a value, curtail an inverter
 - [Discovery](https://hupe1980.github.io/sunspec-kit/docs/discovery/): the SunS marker, the model chain, driving discovery from your own client
 - [Decoding](https://hupe1980.github.io/sunspec-kit/docs/decoding/): paths, values, scale factors, not-implemented values, accumulators at zero, warnings
-- [Controls](https://hupe1980.github.io/sunspec-kit/docs/controls/): power limits, curves (705–712) with adoption verified, frequency droop, battery limits and reserve (124, 802); checked, ordered writes, indeterminate outcomes, verification
+- [Controls](https://hupe1980.github.io/sunspec-kit/docs/controls/): power limits, power factor, reactive power, curves (705–712) with adoption verified, frequency droop, battery limits and reserve (124, 802); checked, ordered writes, indeterminate outcomes, verification
 - [Transports](https://hupe1980.github.io/sunspec-kit/docs/transports/): modbus-kit, Secure SunSpec Modbus with rustls, the Transport trait, async, embedded, simulated devices
 - [Security](https://hupe1980.github.io/sunspec-kit/docs/security/): guarantees on hostile input and before writes; Secure SunSpec Modbus
+- [Interoperability](https://hupe1980.github.io/sunspec-kit/docs/interop/): pysunspec2 and cB-Sigma sunspec over Modbus TCP, in both roles, with versions and results
 - [Compared](https://hupe1980.github.io/sunspec-kit/docs/comparison/): next to the sunspec crate and pysunspec2
-- [Scope and testing](https://hupe1980.github.io/sunspec-kit/docs/status/): what is implemented, how it is tested, what is out of scope
+- [Status](https://hupe1980.github.io/sunspec-kit/docs/status/): what is proven and by which test, what is not, what is out of scope
 
 ## Links
 

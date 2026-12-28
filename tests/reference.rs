@@ -1,6 +1,6 @@
 //! Every point of every model agrees with pysunspec2's results on the same register images.
 //!
-//! The images and pysunspec2's results come from scripts/reference.py (pysunspec2 1.3.7, run
+//! The images and pysunspec2's results come from scripts/reference.py (pysunspec2 1.3.8, run
 //! with this crate's pinned definitions). Agreement of two decoders is evidence, not proof:
 //! tests/decoding.rs holds the boundary cases derived from the specification.
 #![allow(clippy::cast_possible_truncation)] // fixture registers are 16-bit by construction
@@ -106,14 +106,7 @@ fn check(model: &Model, path: &str, expected: &Json) -> Option<String> {
         (_, Value::Raw(r)) => expected.as_u64() == Some(u64::from(*r)),
         (_, Value::Ipv4(a)) => expected.as_u64() == Some(u64::from(u32::from(*a))),
         (_, Value::Eui48(_)) => expected.as_str() == Some(actual.to_string().as_str()),
-        (_, Value::Ipv6(a)) => {
-            let o = a.octets();
-            let s = (0..4)
-                .map(|i| o[i * 4..i * 4 + 4].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().concat())
-                .collect::<Vec<_>>()
-                .join(":");
-            expected.as_str() == Some(s.as_str())
-        }
+        (_, Value::Ipv6(a)) => expected.as_str().and_then(|s| s.parse().ok()) == Some(*a),
         _ => false,
     };
     (!ok).then(|| format!("pysunspec2 {expected}, we {actual:?}"))

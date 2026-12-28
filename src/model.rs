@@ -251,6 +251,34 @@ impl Model {
         model
     }
 
+    /// Where a read of this model may stop at or before `limit` without cutting a value in two:
+    /// not inside a point, nor inside a `sync` group ("MUST be read and written atomically", DIM
+    /// §4.1.2). The first `have` registers are known, the rest not yet read. `limit` itself when a
+    /// single unit is longer than the read.
+    pub(crate) fn cut(&self, have: usize, limit: usize) -> usize {
+        let Some(def) = self.def else { return limit };
+        // The repeat counts lie in the fixed part: until it is read, nothing after it has a layout.
+        let fixed = own_size(&def.group);
+        if have < fixed && fixed < limit && counts_points(&def.group) {
+            return fixed;
+        }
+        let max = limit - have;
+        let straddles = |start: usize, size: usize| start > have && start < limit && limit < start + size;
+        let group = self
+            .instances
+            .iter()
+            .find(|i| {
+                let size = static_size(i.def);
+                i.def.sync && size <= max && straddles(i.offset, size)
+            })
+            .map(|i| i.offset);
+        group
+            .or_else(|| {
+                self.points().find(|p| straddles(p.offset, usize::from(p.def.size))).map(|p| p.offset)
+            })
+            .unwrap_or(limit)
+    }
+
     // Layout: DIM §6.1.2 — points before groups, instances contiguous, no gaps.
 
     fn layout(&mut self, def: &'static ModelDef) {
@@ -327,17 +355,26 @@ impl Model {
     }
 }
 
+/// Registers of a group's own points.
+fn own_size(g: &GroupDef) -> usize {
+    g.points.iter().map(|p| usize::from(p.size)).sum()
+}
+
 /// Registers of one instance of a group whose nested groups all have fixed counts.
 fn static_size(g: &GroupDef) -> usize {
-    let own: usize = g.points.iter().map(|p| usize::from(p.size)).sum();
-    own + g
-        .groups
-        .iter()
-        .map(|c| match c.count {
-            Count::Fixed(n) => usize::from(n) * static_size(c),
-            _ => 0,
-        })
-        .sum::<usize>()
+    own_size(g)
+        + g.groups
+            .iter()
+            .map(|c| match c.count {
+                Count::Fixed(n) => usize::from(n) * static_size(c),
+                _ => 0,
+            })
+            .sum::<usize>()
+}
+
+/// Whether some group in `g` repeats as often as a point says.
+fn counts_points(g: &GroupDef) -> bool {
+    g.groups.iter().any(|c| matches!(c.count, Count::Point(_)) || counts_points(c))
 }
 
 fn parse_segment(segment: &str) -> Option<(&str, Option<u16>)> {
@@ -458,9 +495,10 @@ impl<'m> Group<'m> {
         u16::try_from(usize::from(self.model.address) + self.node.offset).unwrap_or(u16::MAX)
     }
 
-    /// The instance's own registers, without its nested groups.
+    /// The instance's own registers, without its nested groups; `None` when some lie outside
+    /// the model.
     pub fn raw(&self) -> Option<&'m [u16]> {
-        self.model.words.get(self.node.offset..self.node.offset + static_size(self.node.def))
+        self.model.words.get(self.node.offset..self.node.offset + own_size(self.node.def))
     }
 
     /// The instance's registers with every nested group's: what writing it whole writes.

@@ -1,10 +1,10 @@
 +++
-title = "Scope and testing"
-description = "The SunSpec models, values, controls and transports sunspec-kit implements, how each is tested, and what is out of scope."
+title = "Status"
+description = "What sunspec-kit implements, what its tests prove, what they do not, and what is out of scope: models, controls, transports, TLS."
 weight = 80
 
 [extra]
-head_title = "Supported SunSpec models and testing"
+head_title = "Supported SunSpec models and test status"
 +++
 
 Until 1.0, a minor version may change the API; the changelog says how.
@@ -13,35 +13,42 @@ Until 1.0, a minor version may change the API; the changelog says how.
 
 | Part | Scope |
 |---|---|
-| Discovery | the `SunS` marker at 40000, 50000 and 0; the model chain to the end model, bounded by a model budget; a sans-I/O state machine and a blocking loop |
-| Models | all 112 models of the SunSpec Alliance's published definitions, `sunspec/models` at commit `90b4a331` (2026-08-20) |
-| Decoding | every point type; scale factors from the enclosing groups; not-implemented values and out-of-range values refused; a mandatory accumulator at zero read as zero, an optional one told apart; repeating and nested groups; tolerant of lengths and counts that disagree, with warnings |
-| Values | exact `Decimal`, enum and bitfield symbols, text, addresses; `Quantity` across model families; `Identity` from model 1 |
-| Controls | `PowerLimit` (704, 123), `PowerSetpoint` (704); `Curve` for volt-var (705), volt-watt (706), watt-var (712) and trips (707–710), `FrequencyDroop` (711), adopted and verified; `StorageLimit` (124), `BatteryReserve` (802, 124); `Release`; plans of any writable points, checked, ordered, contiguous registers in one request, `sync` groups written whole |
-| Transport | the `Transport` trait; `Device` with chunked reads, step-by-step writes without retries, verification by re-read; `Image` as a simulated device; modbus-kit 0.3 behind the `modbus-kit` feature: TCP, TLS, gateways, RTU |
-| Secure SunSpec Modbus | mutual TLS with role certificates over modbus-kit and your TLS stream; tested on the GCM suites of Secure SunSpec §3.1 with 512-byte records; exception 01 reported as a possible role refusal |
-| Targets | `no_std` + `alloc`, MSRV 1.85, `unsafe` forbidden, no dependencies without features |
+| [Discovery](@/docs/discovery.md) | the `SunS` marker at 40000, 50000, 0 or an address you name; the model chain, bounded |
+| [Models](@/docs/decoding.md) | all 112 of the SunSpec Alliance's published definitions, `sunspec/models` at commit `90b4a331` (2026-08-20) |
+| [Decoding](@/docs/decoding.md) | every point type, with scale factors, not-implemented values and repeating groups |
+| [Controls](@/docs/controls.md) | models 123, 124, 703–712 and 802; any other writable point by path |
+| [Transports](@/docs/transports.md) | any blocking or async client; modbus-kit 0.3 built in: TCP, TLS, gateways, RTU |
+| [Secure SunSpec Modbus](@/docs/transports.md#secure-sunspec-modbus) | mutual TLS with role certificates, over your TLS stream |
+| Targets | `no_std` with `alloc`, MSRV 1.85, `unsafe` forbidden, no required dependencies |
 
-## How it is tested
+## Proven
 
-- Decoding against pysunspec2 1.3.7 for every model, 4,884 points, with
+CI checks each of these on every change.
+
+- **Two independent implementations**, pysunspec2 and cB-Sigma's sunspec, over Modbus TCP in both
+  roles: [Interoperability](@/docs/interop.md).
+- **Decoding of every model** against pysunspec2 1.3.8: 4,884 points, with
   [two differences](@/docs/comparison.md#tested-together).
-- Boundary cases from the specification's encodings: every type's not-implemented value,
-  every accumulator at zero,
-  scale-factor range, string padding, lengths that disagree.
-- Property tests: arbitrary register images never panic, and the work stays bounded.
-- Every writable point of every model planned, applied and decoded back.
-- Every curve model and frequency droop against a simulated device that adopts, reports
-  adoption in progress, fails it, or resets the request; every refusal of a curve and a
-  storage control.
-- The device loop against a scripted transport (timeouts, refusals, chunking), over real
-  Modbus TCP to a modbus-kit server, and over mutual TLS with role certificates to a device
-  that authorizes by role (rustls; a device certificate from an untrusted CA is refused
-  before any request).
-- The generated tables are checked against the definitions in CI: a changed definition
-  without regenerating fails the build.
+- **Encodings at their limits**: not-implemented values, scale-factor range, accumulators at zero,
+  lengths that disagree.
+- **Hostile input**: arbitrary register images never panic, and the work stays bounded.
+- **Writes**: every writable point of every model planned, applied and decoded back.
+- **Curve adoption** against simulated devices that finish, stall, fail or reset the request.
+- **The device loop**, blocking and async, under timeouts, refusals and split reads.
+- **Mutual TLS** with role certificates; a device certificate from an untrusted CA is refused before
+  any request.
+- **The generated tables** match the pinned definitions.
+
+## Not proven
+
+- **Physical devices.** No test runs against a real inverter, battery or meter. Try a control on
+  equipment you are free to switch before relying on it.
+- **Secure SunSpec Modbus with another implementation.** The TLS tests use a device in this
+  repository.
+- **Conformance.** There is no SunSpec certification. A verified control shows what the registers
+  hold, not what the device does or whether it meets a grid code.
 
 ## Not in scope
 
-A Modbus implementation of its own (use modbus-kit or another client), vendor registers
-outside the SunSpec models, and the SunSpec Modbus server side.
+A Modbus implementation (use modbus-kit or another client), vendor registers outside the SunSpec
+models, and a SunSpec Modbus server.

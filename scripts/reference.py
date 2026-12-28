@@ -7,7 +7,7 @@ factors in -3..=3, two instances of every repeating group) and decodes it with p
 using *these* definitions so both decoders read the same layout. It writes one JSON file per
 model to tests/fixtures/reference/. The output is deterministic: running it again is no diff.
 
-    python3 -m venv .venv && .venv/bin/pip install pysunspec2==1.3.7
+    python3 -m venv .venv && .venv/bin/pip install pysunspec2==1.3.8
     .venv/bin/python -I scripts/reference.py
 
 pysunspec2 is a reference for results only (no code of it is used by the crate).
@@ -21,7 +21,7 @@ import sys
 
 from sunspec2.modbus.client import SunSpecModbusClientModel
 
-PYSUNSPEC2 = "1.3.7"
+PYSUNSPEC2 = "1.3.8"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFS = ROOT / "definitions" / "json"
 OUT = ROOT / "tests" / "fixtures" / "reference"

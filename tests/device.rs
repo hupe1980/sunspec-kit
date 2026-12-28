@@ -82,7 +82,10 @@ fn a_timeout_is_indeterminate_and_stops_the_plan_without_retry() {
     let mut device = Device::new(t);
     let inventory = device.discover().unwrap();
     let report = device.control(&inventory, &PowerLimit::percent(60.0).revert_after(900)).unwrap();
-    assert_eq!(report.steps, [StepOutcome::Acknowledged, StepOutcome::Indeterminate, StepOutcome::NotSent]);
+    assert_eq!(
+        report.steps,
+        [StepOutcome::Acknowledged, StepOutcome::Indeterminate { code: None }, StepOutcome::NotSent]
+    );
     assert!(report.is_indeterminate());
     assert!(!report.is_verified());
     assert!(report.verification.is_none());
@@ -92,11 +95,11 @@ fn a_timeout_is_indeterminate_and_stops_the_plan_without_retry() {
 #[test]
 fn a_refusal_is_reported_and_stops_the_plan() {
     let mut t = Scripted::new(device());
-    t.fail_write = Some((1, Failure::Refused(4)));
+    t.fail_write = Some((1, Failure::Refused(3)));
     let mut device = Device::new(t);
     let inventory = device.discover().unwrap();
     let report = device.control(&inventory, &PowerLimit::percent(60.0)).unwrap();
-    assert_eq!(report.steps, [StepOutcome::Refused(4), StepOutcome::NotSent]);
+    assert_eq!(report.steps, [StepOutcome::Refused(3), StepOutcome::NotSent]);
     assert!(!report.is_indeterminate());
     assert_eq!(device.transport().writes.len(), 1);
 }
@@ -174,4 +177,71 @@ fn a_write_refused_with_exception_01_names_the_role_meaning() {
     assert!(shown.contains("step 1: refused, exception 01 (illegal function"), "{shown}");
     assert!(shown.contains("not permitted for the client's role"), "{shown}");
     assert!(shown.contains("step 2: not sent"), "{shown}");
+}
+
+#[test]
+fn only_an_exception_that_rules_the_write_out_is_a_refusal() {
+    for code in 0..=u8::MAX {
+        let mut t = Scripted::new(device());
+        t.fail_write = Some((1, Failure::Refused(code)));
+        let mut device = Device::new(t);
+        let inventory = device.discover().unwrap();
+        let report = device.control(&inventory, &PowerLimit::percent(60.0)).unwrap();
+        // 04 failed while performing it, 05 still processing it, 0B no response through a gateway.
+        let refused = matches!(code, 0x01 | 0x02 | 0x03 | 0x06 | 0x0A);
+        let expected = if refused {
+            StepOutcome::Refused(code)
+        } else {
+            StepOutcome::Indeterminate { code: Some(code) }
+        };
+        assert_eq!(report.steps, [expected, StepOutcome::NotSent], "{code:#04x}");
+        assert_eq!(report.is_indeterminate(), !refused);
+        assert_eq!(device.transport().writes.len(), 1);
+    }
+}
+
+#[test]
+fn a_report_s_plan_settles_an_indeterminate_write() {
+    let mut t = Scripted::new(device());
+    t.fail_write = Some((2, Failure::Refused(0x0B)));
+    let mut device = Device::new(t);
+    let inventory = device.discover().unwrap();
+    let report = device.control(&inventory, &PowerLimit::percent(60.0)).unwrap();
+    assert!(report.is_indeterminate());
+    assert!(!device.verify(&report.plan).unwrap().is_verified(), "the enable did not arrive");
+    // It arrived late.
+    let enable = &report.plan.steps()[1];
+    device.transport().image.write(enable.address(), enable.words());
+    assert!(device.verify(&report.plan).unwrap().is_verified());
+}
+
+/// Answers every read with `extra` registers more (or fewer) than asked.
+struct Miscounting(Image, i32);
+
+impl Transport for Miscounting {
+    type Error = &'static str;
+
+    fn read(&mut self, address: u16, count: u16) -> Result<Vec<u16>, Failure<&'static str>> {
+        let mut words = self.0.read(sunspec_kit::Read { address, count }).ok_or(Failure::Refused(2))?;
+        if count > 4 {
+            words.resize(usize::try_from(i32::from(count) + self.1).unwrap(), 0);
+        }
+        Ok(words)
+    }
+
+    fn write(&mut self, _: u16, _: &[u16]) -> Result<(), Failure<&'static str>> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn an_answer_of_another_length_is_an_error_not_shifted_values() {
+    for extra in [-1, 1] {
+        let mut device = Device::new(Miscounting(device(), extra)).with_max_read(16);
+        let inventory = device.discover().unwrap();
+        assert!(matches!(
+            device.read(inventory.find(1).unwrap()),
+            Err(sunspec_kit::DeviceError::Sunspec(sunspec_kit::Error::Length { model: 1, .. }))
+        ));
+    }
 }

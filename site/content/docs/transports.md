@@ -7,8 +7,8 @@ weight = 50
 head_title = "SunSpec over Modbus TCP, TLS and RTU in Rust"
 +++
 
-The core of sunspec-kit does no I/O: it is `no_std` with `alloc` and has no dependencies.
-Three ways to connect it to a device, from the most to the least done for you:
+The core of sunspec-kit does no I/O. Connect it through modbus-kit, through your own blocking or
+async client, or drive its parts yourself.
 
 ## modbus-kit
 
@@ -84,8 +84,7 @@ role certificates and a device that authorizes by role.
 and `…_AES_128_CCM_8`, and for TLS 1.3 `AES_128_GCM_SHA256` (§3.1). rustls has no CCM
 suites, so it connects through GCM, which needs the device to hold an ECDSA certificate.
 A device may also accept TLS records of only 512 bytes (SunSpecTCP-59). rustls does not
-negotiate a smaller record size, so `max_fragment_size` keeps the records it sends at 512 bytes. A SunSpec read of
-125 registers is 259 bytes and fits one record. `tests/secure.rs` runs both suites
+negotiate a smaller record size, so `max_fragment_size` keeps the records it sends at 512 bytes. `tests/secure.rs` runs both suites
 against a device restricted to them.
 
 **Roles.** Every device supports `ReadOnlySunSpec` (read everything, write nothing),
@@ -132,21 +131,55 @@ impl Transport for MyClient {
 }
 ```
 
-Get that distinction right: a write that failed (`Failed`) is reported as indeterminate,
-because the device may have applied it; a refused write was not applied.
+Pass every exception code on as it is: [Controls](@/docs/controls.md#applying-and-verifying) says what
+each means for a write.
 
-`Device` adds discovery, chunked model reads (at most 125 registers per request, less with
-`with_max_read`), and plans applied step by step with verification.
+`Device` adds discovery, model reads in requests of at most 125 registers (less with
+`with_max_read`) that never split a value, and controls applied and verified.
 
-## Async, or a client of your own design
+## Async
 
-Everything `Device` does is built from sans-I/O pieces you can drive yourself, from async
-code or an event loop:
+`AsyncDevice` is `Device` with `async` methods, over an `AsyncTransport`: the same two methods,
+as `async fn`. It needs no runtime of its own and works without `std`. With
+[tokio-modbus](https://docs.rs/tokio-modbus):
+
+```rust
+use sunspec_kit::{AsyncDevice, AsyncTransport, Failure, PowerLimit};
+use tokio_modbus::client::{Context, Reader, Writer};
+
+struct Client(Context);
+
+impl AsyncTransport for Client {
+    type Error = std::io::Error;
+
+    async fn read(&mut self, address: u16, count: u16) -> Result<Vec<u16>, Failure<Self::Error>> {
+        settle(tokio::time::timeout(TIMEOUT, self.0.read_holding_registers(address, count)).await)
+    }
+
+    async fn write(&mut self, address: u16, words: &[u16]) -> Result<(), Failure<Self::Error>> {
+        settle(tokio::time::timeout(TIMEOUT, self.0.write_multiple_registers(address, words)).await)
+    }
+}
+
+let mut device = AsyncDevice::new(Client(context));
+let inventory = device.discover().await?;
+let report = device.control(&inventory, &PowerLimit::percent(60.0).revert_after(900)).await?;
+```
+
+`settle` turns an exception into `Refused` and everything else into `Failed`;
+[examples/tokio.rs](https://github.com/hupe1980/sunspec-kit/blob/main/examples/tokio.rs) is the
+whole program. Put the timeout around one request, in the transport: around `control` it could
+cancel a write, with no report to say how far it got. The device's futures are `Send` when the
+transport's are.
+
+## A client of your own design
+
+`Device` is built from sans-I/O pieces that you can drive from an event loop:
 
 | Step | Piece |
 |---|---|
 | find the models | `Discovery`: `next_read`, `feed`, `refused`, `finish` |
-| read a model | `Found::reads(max)` gives the requests, `Found::decode(words)` the `Model` |
+| read a model | `Found::next_read(&words, max)` gives the next request, `Found::decode(words)` the `Model` |
 | plan a control | `Control::plan(&model)` or `Model::plan(points)` |
 | send it | `Plan::steps()`: one write request each, in order |
 | verify | read the model again, `Plan::verify(&model)` |
@@ -157,9 +190,8 @@ code or an event loop:
 
 Without features the crate builds for bare-metal targets with an allocator (CI builds
 `thumbv7em-none-eabihf`). The definitions of all 112 models are static tables in flash,
-about 230 KB on `thumbv7em` (names, labels, units and symbols included), plus the code you
-use; plan for a part with 512 KB of flash or more. A decoded model holds its registers in
-RAM and a small index of its group instances.
+about 230 KB on `thumbv7em`, plus the code you use: plan for 512 KB of flash or more. A decoded
+model holds its registers and a small index in RAM.
 
 ## Simulated devices
 

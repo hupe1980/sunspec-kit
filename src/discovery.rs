@@ -62,6 +62,8 @@ pub struct Read {
 #[derive(Debug, Clone)]
 pub struct Discovery {
     step: Step,
+    /// The one base to probe, instead of [`BASES`].
+    only: Option<u16>,
     budget: u16,
     base: Option<u16>,
     models: Vec<Found>,
@@ -150,7 +152,7 @@ impl fmt::Display for End {
                     ExceptionCode(*code)
                 )
             }
-            Self::NotSunSpec => f.write_str("no SunSpec marker at 40000, 50000 or 0"),
+            Self::NotSunSpec => f.write_str("no SunSpec marker at any base address probed"),
             Self::Unterminated { address } => {
                 write!(f, "incomplete: id 0 at {address} instead of a model or the end model")
             }
@@ -183,11 +185,28 @@ impl Discovery {
     pub const fn new() -> Self {
         Self {
             step: Step::Probe(0),
+            only: None,
             budget: DEFAULT_BUDGET,
             base: None,
             models: Vec::new(),
             end: None,
             probe_refusal: None,
+        }
+    }
+
+    /// Discovery of a map at `base` alone, where a device keeps it at none of [`BASES`]: at 40001,
+    /// say, when its maker counted registers from one.
+    pub const fn at(base: u16) -> Self {
+        let mut discovery = Self::new();
+        discovery.only = Some(base);
+        discovery
+    }
+
+    /// The address of probe `i`.
+    fn probe(&self, i: usize) -> Option<u16> {
+        match self.only {
+            Some(base) => (i == 0).then_some(base),
+            None => BASES.get(i).copied(),
         }
     }
 
@@ -203,7 +222,7 @@ impl Discovery {
     pub fn next_read(&self) -> Option<Read> {
         match self.step {
             // The marker and the first header in one read.
-            Step::Probe(i) => BASES.get(i).map(|&address| Read { address, count: 4 }),
+            Step::Probe(i) => self.probe(i).map(|address| Read { address, count: 4 }),
             Step::Header(address) => Some(Read { address, count: 2 }),
             Step::Done => None,
         }
@@ -213,14 +232,17 @@ impl Discovery {
     pub fn feed(&mut self, words: &[u16]) {
         match self.step {
             Step::Probe(i) => {
-                let Some(&base) = BASES.get(i) else { return self.done(End::NotSunSpec) };
+                let Some(base) = self.probe(i) else { return self.done(End::NotSunSpec) };
                 if words.get(..2) != Some(&MARKER[..]) {
                     return self.probe_next(i);
                 }
                 self.base = Some(base);
+                let Some(first) = base.checked_add(2) else {
+                    return self.done(End::Overflow { address: base });
+                };
                 match words.get(2..4) {
-                    Some(&[id, len]) => self.header(base.wrapping_add(2), id, len),
-                    _ => self.step = Step::Header(base.wrapping_add(2)),
+                    Some(&[id, len]) => self.header(first, id, len),
+                    _ => self.step = Step::Header(first),
                 }
             }
             Step::Header(address) => match words {
@@ -243,7 +265,7 @@ impl Discovery {
         match self.step {
             Step::Probe(i) => {
                 if code != ILLEGAL_DATA_ADDRESS && self.probe_refusal.is_none() {
-                    self.probe_refusal = BASES.get(i).map(|&address| (address, code));
+                    self.probe_refusal = self.probe(i).map(|address| (address, code));
                 }
                 self.probe_next(i);
             }
@@ -259,7 +281,7 @@ impl Discovery {
     }
 
     fn probe_next(&mut self, i: usize) {
-        if i + 1 < BASES.len() {
+        if self.probe(i + 1).is_some() {
             self.step = Step::Probe(i + 1);
         } else {
             let end = self
@@ -311,14 +333,52 @@ pub struct Found {
 }
 
 impl Found {
-    /// The reads that fetch the whole model (`ID`, `L` and body), at most `max` registers each.
-    pub fn reads(&self, max: u16) -> impl Iterator<Item = Read> {
-        let max = u32::from(max.clamp(1, MAX_READ));
-        let start = u32::from(self.address);
-        let end = start + 2 + u32::from(self.len);
-        (start..end).step_by(max as usize).map(move |a| Read {
-            address: u16::try_from(a).unwrap_or(u16::MAX),
-            count: u16::try_from(max.min(end - a)).unwrap_or(1),
+    /// The next read that fetches the model (`ID`, `L` and body), at most `max` registers, or
+    /// `None` once `words` holds all of it. Append each answer to `words` and ask again.
+    ///
+    /// A device may change a value between two requests, so a read never ends inside a point or
+    /// a `sync` group: half of an old counter and half of a new one is a number the device never
+    /// had. Only a point longer than `max` is cut.
+    ///
+    /// ```
+    /// use sunspec_kit::{Image, Model};
+    ///
+    /// let meter = Model::blank(213, 0).unwrap(); // 126 registers, a bitfield32 at 124 and 125
+    /// let device = Image::sunspec(40_000, &[meter.words()]);
+    /// let inventory = device.discover();
+    /// let found = &inventory.models()[0];
+    ///
+    /// let mut words = Vec::new();
+    /// let mut counts = Vec::new();
+    /// while let Some(read) = found.next_read(&words, 125) {
+    ///     counts.push(read.count);
+    ///     words.extend(device.read(read).unwrap());
+    /// }
+    /// assert_eq!(counts, [124, 2]);
+    /// assert_eq!(found.decode(words)?.id(), 213);
+    /// # Ok::<(), sunspec_kit::Error>(())
+    /// ```
+    pub fn next_read(&self, words: &[u16], max: u16) -> Option<Read> {
+        let (have, total) = (words.len(), self.registers());
+        if have >= total {
+            return None;
+        }
+        let mut limit = have + usize::from(max.clamp(1, MAX_READ));
+        if limit >= total {
+            limit = total;
+        } else {
+            // The definition comes from the discovered id, also before the header is read.
+            let mut known = Vec::with_capacity(total);
+            known.extend_from_slice(words);
+            known.resize(total, 0);
+            if let Some(id) = known.first_mut() {
+                *id = self.id;
+            }
+            limit = Model::from_parts(self.address, known).cut(have, limit);
+        }
+        Some(Read {
+            address: u16::try_from(usize::from(self.address) + have).ok()?,
+            count: u16::try_from(limit - have).ok()?,
         })
     }
 
@@ -327,7 +387,7 @@ impl Found {
         usize::from(self.len) + 2
     }
 
-    /// Decode the model from its registers as read with [`reads`](Self::reads), concatenated.
+    /// Decode the model from its registers as read with [`next_read`](Self::next_read).
     ///
     /// # Errors
     ///

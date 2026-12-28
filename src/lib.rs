@@ -1,11 +1,12 @@
-//! SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale
-//! factors, and checked DER controls for inverters, batteries and meters.
+//! SunSpec Modbus for Rust, sans-I/O, blocking or async: device discovery, model decoding with
+//! scale factors, and checked DER controls for inverters, batteries and meters.
 //!
 //! Every model of the SunSpec Alliance's published definitions is here, generated from a pinned
 //! revision ([`DEFINITIONS`]). The crate does no I/O: it tells you which registers to read,
 //! decodes what you read, and turns controls into register writes. Your Modbus client moves the
-//! bytes; with the `modbus-kit` feature, [`modbus-kit`](https://docs.rs/modbus-kit)'s clients do,
-//! re-exported as `sunspec_kit::modbus_kit`.
+//! bytes, through [`Device`] or, in async code, [`AsyncDevice`]. With the `modbus-kit` feature,
+//! [modbus-kit](https://docs.rs/modbus-kit)'s clients work as they are, re-exported as
+//! `sunspec_kit::modbus_kit`.
 //!
 //! ```
 //! use sunspec_kit::{Image, Quantity};
@@ -62,7 +63,9 @@ mod write;
 #[cfg(feature = "modbus-kit")]
 #[cfg_attr(docsrs, doc(cfg(feature = "modbus-kit")))]
 pub use ::modbus_kit;
-pub use control::{Control, PowerLimit, PowerSetpoint, Release};
+pub use control::{
+    Connection, Control, Excitation, PowerFactor, PowerLimit, PowerSetpoint, ReactivePower, Release,
+};
 pub use curve::{Curve, FrequencyDroop, Reference, Trip, TripKind};
 pub use def::{Count, DEFINITIONS, GroupDef, ModelDef, PointDef, PointType, Scale, Symbol, model, models};
 pub use discovery::{BASES, DEFAULT_BUDGET, Discovery, END, End, Found, Inventory, MARKER, MAX_READ, Read};
@@ -71,7 +74,9 @@ pub use image::Image;
 pub use model::{Group, Model, Point, Warning};
 pub use quantity::{Identity, Quantity};
 pub use storage::{BatteryReserve, StorageLimit};
-pub use transport::{Device, DeviceError, Failure, Report, StepOutcome, Transport};
+pub use transport::{
+    AsyncDevice, AsyncTransport, Device, DeviceError, Failure, Report, StepOutcome, Transport,
+};
 pub use value::{Bits, Decimal, Enum, Text, Value};
 pub use write::{Input, MAX_WRITE, Mismatch, Plan, Step, Verification, Written};
 

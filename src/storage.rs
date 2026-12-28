@@ -7,7 +7,7 @@
 //! reversion time, then `StorCtl_Mod` last, as it enables them (model 124 definition,
 //! sunspec/models). The battery model 802 bounds the reserve by `SoCMin` and `SoCMax`.
 
-use crate::control::{Control, unsupported};
+use crate::control::{Control, reversion, unsupported};
 use crate::error::Error;
 use crate::model::Model;
 use crate::write::{Input, Plan};
@@ -16,7 +16,8 @@ use alloc::vec::Vec;
 
 /// Charge and discharge rate limits in % of the maximum rates (model 124).
 ///
-/// A limit not set is lifted: `StorCtl_Mod` gets only the bits of the limits set.
+/// A limit not set is lifted: `StorCtl_Mod` gets only the bits of the limits set. Rates are
+/// rounded toward zero, to what the device's scale factor can express.
 ///
 /// ```
 /// use sunspec_kit::{Control, Model, StorageLimit};
@@ -98,16 +99,16 @@ impl Control for StorageLimit {
         let mut bits = 0u32;
         if let Some(c) = self.charge {
             percent(model, "InWRte", c, -100.0)?;
-            steps.push(("InWRte", c.into()));
+            steps.push(("InWRte", model.at_most("InWRte", c)?));
             bits |= 1;
         }
         if let Some(d) = self.discharge {
             percent(model, "OutWRte", d, -100.0)?;
-            steps.push(("OutWRte", d.into()));
+            steps.push(("OutWRte", model.at_most("OutWRte", d)?));
             bits |= 2;
         }
-        if let Some(t) = self.revert_after {
-            steps.push(("InOutWRte_RvrtTms", t.into()));
+        if let Some(t) = reversion(model, "InOutWRte_RvrtTms", self.revert_after) {
+            steps.push(("InOutWRte_RvrtTms", t));
         }
         steps.push(("StorCtl_Mod", bits.into()));
         model.plan(steps)
@@ -165,6 +166,16 @@ impl Control for BatteryReserve {
                 if let Some(lo) = bound("SoCMin").filter(|lo| self.min < *lo) {
                     return Err(refuse("SoCRsvMin", format!("{} % is below SoCMin, {lo} %", self.min)));
                 }
+                if let Some(hi) = bound("SoCMax").filter(|hi| self.min > *hi) {
+                    return Err(refuse("SoCRsvMin", format!("{} % is above SoCMax, {hi} %", self.min)));
+                }
+                let current_max = bound("SocRsvMax");
+                if let Some(hi) = current_max.filter(|hi| self.max.is_none() && self.min > *hi) {
+                    return Err(refuse(
+                        "SoCRsvMin",
+                        format!("{} % is above the device's SocRsvMax, {hi} %: set both", self.min),
+                    ));
+                }
                 let mut steps: Vec<(&str, Input<'_>)> = alloc::vec![("SoCRsvMin", self.min.into())];
                 if let Some(max) = self.max {
                     percent(model, "SocRsvMax", max, 0.0)?;
@@ -178,6 +189,11 @@ impl Control for BatteryReserve {
                         return Err(refuse("SocRsvMax", format!("{max} % is above SoCMax, {hi} %")));
                     }
                     steps.push(("SocRsvMax", max.into()));
+                    // Raise the maximum first when the new minimum lies above the old one: the
+                    // band is never upside down in between.
+                    if current_max.is_some_and(|old| self.min > old) {
+                        steps.reverse();
+                    }
                 }
                 model.plan(steps)
             }

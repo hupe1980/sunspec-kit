@@ -1,6 +1,6 @@
 # sunspec-kit
 
-**SunSpec information models for Rust, sans-I/O: device discovery, model decoding with scale factors, and checked DER controls for inverters, batteries and meters.**
+**SunSpec Modbus for Rust: discover inverters, batteries and meters, decode every model with its scale factors, and send checked DER controls. Sans-I/O, blocking or async.**
 
 [![CI](https://github.com/hupe1980/sunspec-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/hupe1980/sunspec-kit/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/sunspec-kit.svg)](https://crates.io/crates/sunspec-kit)
@@ -39,19 +39,34 @@ assert!(report.is_verified());
   pinned commit, through one decoder; paths like `Crv[0].Pt[2].V` reach any point.
 - **Real devices.** Lengths and repeat counts that disagree with the definitions are read
   as far as they hold, with warnings; discovery is bounded and says why it stopped.
-- **Checked controls.** Power limits and setpoints, volt-var, volt-watt, watt-var and trip
-  curves, frequency droop, battery rate limits and reserve. Writes are checked against type,
-  range, scale factor and the device's own limits before they are sent, ordered as the DER
-  specification requires, and verified by re-read; a curve counts as set only once the
-  device reports it adopted. A write without an answer is indeterminate, never retried.
-- **Sans-I/O.** `no_std` + `alloc`, no dependencies. Any Modbus client fits a two-method
-  trait; [modbus-kit](https://crates.io/crates/modbus-kit) TCP, RTU and gateways come with
-  the `modbus-kit` feature.
+- **Checked controls.** Power limits and setpoints, power factor, reactive power, connection,
+  volt-var, volt-watt, watt-var and trip curves, frequency droop, battery rate limits and
+  reserve. Writes are checked against type, range, scale factor and the device's own limits,
+  sent in the order the DER specification requires, and read back; a curve counts as set only
+  once the device reports it adopted. A write without a clear answer is indeterminate, never
+  retried.
+- **Blocking or async, any Modbus client.** Implement a two-method trait for `Device`, or its
+  async twin for `AsyncDevice` ([tokio-modbus example](https://github.com/hupe1980/sunspec-kit/blob/main/examples/tokio.rs)).
+  [modbus-kit](https://crates.io/crates/modbus-kit) TCP, RTU and gateways come with a feature.
+  The core is sans-I/O: `no_std` + `alloc`, no dependencies.
 - **Secure SunSpec Modbus.** Over modbus-kit with your TLS stream (port 802, mutual TLS,
   role certificates), tested end to end; a role refusal (exception 01) is reported as one,
   never as the end of a model chain.
-- **Checked against pysunspec2**, the SunSpec Alliance's reference: 4,884 points across
-  every model, with [two documented differences](https://hupe1980.github.io/sunspec-kit/docs/comparison/#tested-together).
+
+## Status
+
+Pre-1.0: a minor version may change the API; the
+[changelog](https://github.com/hupe1980/sunspec-kit/blob/main/CHANGELOG.md) says how.
+
+- **Proven in CI:** every model decoded as pysunspec2, the SunSpec Alliance's reference, decodes it
+  (4,884 points, [two documented differences](https://hupe1980.github.io/sunspec-kit/docs/comparison/#tested-together));
+  reads and controls over Modbus TCP with
+  [two independent implementations](https://hupe1980.github.io/sunspec-kit/docs/interop/), in both
+  roles; mutual TLS with role certificates; no panic on arbitrary registers.
+- **Not proven:** physical devices, Secure SunSpec Modbus with another implementation, and
+  conformance to a grid code. There is no SunSpec certification.
+
+[Status](https://hupe1980.github.io/sunspec-kit/docs/status/) has the detail.
 
 ## Without a device
 

@@ -4,7 +4,7 @@ description = "What sunspec-kit guarantees on hostile registers and before a wri
 weight = 60
 
 [extra]
-head_title = "SunSpec Modbus security: untrusted input, safe writes, TLS"
+head_title = "SunSpec Modbus security: safe writes, TLS"
 +++
 
 A SunSpec device is two things at once: an input you cannot trust (its registers are
@@ -33,12 +33,12 @@ your writes change. sunspec-kit is built for both.
   active curve holds it; acknowledged writes to a stored curve are not enough.
 - **Adoption changes only what you set.** Settings of a curve you do not give are copied
   from the active curve, never left to stale contents of the stored slot.
-- **No retries.** A write that got no answer is `Indeterminate`: it may have been applied.
-  Read the device before acting again; a blind retry can apply a setting twice or apply a
-  stale one late.
-- **Reversion.** Set `revert_after` on every control a controller renews: if the
-  controller crashes or loses the network, the device returns to its default instead of
-  staying curtailed (or uncurtailed) indefinitely.
+- **No retries.** A write whose effect is unknown is `Indeterminate`. Verify before acting again: a
+  blind retry can apply a setting twice, or a stale one late.
+- **Limits round down**, never above what you asked for.
+- **Reversion.** Set `revert_after` on every control a controller renews: if the controller
+  crashes or loses the network, the device returns to its default. A timer left by an earlier
+  control is cleared, so it cannot end a new one.
 
 ## Deploying
 

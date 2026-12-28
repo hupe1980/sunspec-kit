@@ -4,7 +4,7 @@ description = "SunSpec Modbus explained: the SunS marker, the model chain, point
 weight = 5
 
 [extra]
-head_title = "What is SunSpec Modbus? Models, scale factors, controls"
+head_title = "What is SunSpec Modbus? Models and scale factors"
 +++
 
 SunSpec is an open standard from the [SunSpec Alliance](https://sunspec.org) that gives

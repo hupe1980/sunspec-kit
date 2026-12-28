@@ -306,3 +306,27 @@ fn a_curve_longer_than_one_request_is_split_and_still_adopted() {
     let (mut device, inventory) = device(&m, Adopts::AtOnce);
     assert!(device.control(&inventory, &curve).unwrap().is_verified());
 }
+
+#[test]
+fn a_reversion_names_another_stored_curve_or_clears_an_old_timeout() {
+    let mut m = Model::blank_with(705, 40_002, 3).unwrap();
+    for (point, value) in [("NPt", 3), ("NCrv", 3), ("V_SF", 0), ("DeptRef_SF", 0), ("RvrtTms", 600)] {
+        m.set(point, value).unwrap();
+    }
+    let curve = || Curve::volt_var(&[(95.0, 30.0), (105.0, -30.0)]);
+    let written = |plan: &sunspec_kit::Plan, path: &str| {
+        plan.steps()
+            .iter()
+            .flat_map(sunspec_kit::Step::written)
+            .find(|w| w.path == path)
+            .map(|w| w.words.clone())
+    };
+    let plan = curve().plan(&m).unwrap();
+    assert_eq!(written(&plan, "RvrtTms"), Some(vec![0, 0]), "the old timeout would end the new curve");
+    let plan = curve().revert_after(60).revert_to(3).plan(&m).unwrap();
+    assert_eq!((written(&plan, "RvrtTms"), written(&plan, "RvrtCrv")), (Some(vec![0, 60]), Some(vec![3])));
+    // Curve 0 and 4 do not exist; 2 is the one being replaced.
+    for to in [0, 4, 2] {
+        assert!(curve().revert_after(60).revert_to(to).plan(&m).is_err(), "{to}");
+    }
+}

@@ -1,16 +1,20 @@
 //! Driving a real device: any Modbus client behind a small trait, and the read/write loop.
 //!
-//! The core stays sans-I/O; [`Device`] is the loop most programs would otherwise write. It never
-//! retries: after a request was sent, a failure leaves its effect unknown, and repeating a
-//! control write could apply it twice or after something newer.
+//! The core stays sans-I/O; [`Device`] and [`AsyncDevice`] are the loop most programs would
+//! otherwise write, for blocking and for async clients. They never retry: after a request was
+//! sent, a failure leaves its effect unknown, and repeating a control write could apply it twice
+//! or after something newer.
 
 use crate::control::Control;
-use crate::discovery::{Discovery, Found, Inventory, MAX_READ};
+use crate::discovery::{Discovery, Found, Inventory, MAX_READ, Read};
 use crate::error::Error;
 use crate::model::Model;
 use crate::write::{Plan, Verification};
 use alloc::vec::Vec;
 use core::fmt;
+use core::future::{Future, ready};
+use core::pin::pin;
+use core::task::{Context, Poll, Waker};
 
 /// Holding-register reads and writes on one device (one unit id).
 ///
@@ -35,6 +39,56 @@ pub trait Transport {
     ///
     /// As [`read`](Self::read). After a [`Failure::Failed`] the write's effect is unknown.
     fn write(&mut self, address: u16, words: &[u16]) -> Result<(), Failure<Self::Error>>;
+}
+
+/// As [`Transport`], for an async client, on any runtime or none: implement the two methods as
+/// `async fn`.
+///
+/// ```
+/// use sunspec_kit::{AsyncTransport, Failure};
+/// # struct Client;
+/// # struct Timeout;
+/// # impl Client {
+/// #     async fn read_holding(&mut self, _: u16, n: u16) -> Result<Result<Vec<u16>, u8>, Timeout> { Ok(Ok(vec![0; n.into()])) }
+/// #     async fn write_multiple(&mut self, _: u16, _: &[u16]) -> Result<Result<(), u8>, Timeout> { Ok(Ok(())) }
+/// # }
+/// impl AsyncTransport for Client {
+///     type Error = Timeout;
+///
+///     async fn read(&mut self, address: u16, count: u16) -> Result<Vec<u16>, Failure<Timeout>> {
+///         self.read_holding(address, count).await.map_err(Failure::Failed)?.map_err(Failure::Refused)
+///     }
+///
+///     async fn write(&mut self, address: u16, words: &[u16]) -> Result<(), Failure<Timeout>> {
+///         self.write_multiple(address, words).await.map_err(Failure::Failed)?.map_err(Failure::Refused)
+///     }
+/// }
+/// ```
+pub trait AsyncTransport {
+    /// The client's error.
+    type Error;
+
+    /// Read `count` holding registers from `address` (function 03).
+    ///
+    /// # Errors
+    ///
+    /// As [`Transport::read`].
+    fn read(
+        &mut self,
+        address: u16,
+        count: u16,
+    ) -> impl Future<Output = Result<Vec<u16>, Failure<Self::Error>>>;
+
+    /// Write holding registers from `address` (function 16).
+    ///
+    /// # Errors
+    ///
+    /// As [`Transport::write`].
+    fn write(
+        &mut self,
+        address: u16,
+        words: &[u16],
+    ) -> impl Future<Output = Result<(), Failure<Self::Error>>>;
 }
 
 /// A Modbus exception code, displayed with its name (MODBUS Application Protocol
@@ -65,10 +119,8 @@ impl fmt::Display for ExceptionCode {
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure<E> {
-    /// The device answered with this exception code: it did not carry out the request
-    /// (SunSpec Device Information Model Specification v1.2 §6.6: 02, 03 or 04 for an
-    /// unimplemented, invalid or read-only register; Secure SunSpec Modbus v1.0
-    /// SunSpecTCP-40: 01 when the client's role may not make the request).
+    /// The device, or a gateway before it, answered with this exception code. Pass every code
+    /// on as it is: what it says about a write is [`StepOutcome`]'s to decide.
     Refused(u8),
     /// No valid answer: a timeout, a lost connection, a broken frame.
     Failed(E),
@@ -117,12 +169,30 @@ impl<E: fmt::Debug + fmt::Display> core::error::Error for DeviceError<E> {}
 pub enum StepOutcome {
     /// The device acknowledged the write.
     Acknowledged,
-    /// The device refused it with this exception code; nothing was written.
+    /// The device refused it with this exception code before carrying it out: 01, 02, 03, 06
+    /// (busy) or 0A (the gateway found no path to it). Nothing was written.
     Refused(u8),
-    /// The request was sent and no valid answer came: it may or may not have been applied.
-    Indeterminate,
+    /// The request was sent and may or may not have been applied: no valid answer came, or an
+    /// exception that does not say. Those are 04 (the device failed "while … attempting to
+    /// perform the requested action"; SunSpec devices also refuse with it, DIM v1.2 §6.6), 05
+    /// (accepted, still "processing it"), 0B (the gateway got no response from the device), and
+    /// any other code (MODBUS Application Protocol Specification V1.1b3, 2012, §7).
+    Indeterminate {
+        /// The exception code, if one came.
+        code: Option<u8>,
+    },
     /// Not sent, because an earlier step did not succeed.
     NotSent,
+}
+
+impl StepOutcome {
+    /// What an exception in answer to a write says about its effect.
+    const fn of_exception(code: u8) -> Self {
+        match code {
+            0x01 | 0x02 | 0x03 | 0x06 | 0x0A => Self::Refused(code),
+            _ => Self::Indeterminate { code: Some(code) },
+        }
+    }
 }
 
 impl fmt::Display for StepOutcome {
@@ -130,7 +200,12 @@ impl fmt::Display for StepOutcome {
         match self {
             Self::Acknowledged => f.write_str("acknowledged"),
             Self::Refused(code) => write!(f, "refused, {}", ExceptionCode(*code)),
-            Self::Indeterminate => f.write_str("indeterminate: no valid answer, it may have been applied"),
+            Self::Indeterminate { code: None } => {
+                f.write_str("indeterminate: no valid answer, it may have been applied")
+            }
+            Self::Indeterminate { code: Some(code) } => {
+                write!(f, "indeterminate, {}: it may have been applied", ExceptionCode(*code))
+            }
             Self::NotSent => f.write_str("not sent"),
         }
     }
@@ -139,6 +214,8 @@ impl fmt::Display for StepOutcome {
 /// The outcome of applying a plan.
 #[derive(Debug)]
 pub struct Report<E> {
+    /// The plan, to [`verify`](Device::verify) again.
+    pub plan: Plan,
     /// One outcome per step, in order.
     pub steps: Vec<StepOutcome>,
     /// The comparison with a re-read, when every step was acknowledged and the re-read
@@ -154,8 +231,8 @@ impl<E> Report<E> {
         self.verification.as_ref().is_some_and(Verification::is_verified)
     }
 
-    /// Whether the device is still adopting the settings: call
-    /// [`Device::verify`] again later.
+    /// Whether the device is still adopting the settings: call [`Device::verify`] with
+    /// [`plan`](Self::plan) later.
     pub const fn is_pending(&self) -> bool {
         matches!(self.verification, Some(Verification::Pending { .. }))
     }
@@ -163,7 +240,7 @@ impl<E> Report<E> {
     /// Whether some step's effect is unknown: reconcile by reading the device before acting
     /// again.
     pub fn is_indeterminate(&self) -> bool {
-        self.steps.contains(&StepOutcome::Indeterminate)
+        self.steps.iter().any(|s| matches!(s, StepOutcome::Indeterminate { .. }))
     }
 }
 
@@ -183,7 +260,7 @@ impl<E: fmt::Display> fmt::Display for Report<E> {
 /// A device behind a [`Transport`]: discovery, model reads, plans and controls.
 ///
 /// ```
-/// use sunspec_kit::{Device, Failure, Image, Model, PowerLimit, Transport};
+/// use sunspec_kit::{Device, Image, Model, PowerLimit};
 ///
 /// // A simulated device: an `Image` is a `Transport`.
 /// let mut der = Model::blank(704, 40_002).unwrap();
@@ -197,31 +274,62 @@ impl<E: fmt::Display> fmt::Display for Report<E> {
 /// ```
 #[derive(Debug)]
 pub struct Device<T> {
-    transport: T,
-    max_read: u16,
+    inner: AsyncDevice<Blocking<T>>,
+}
+
+/// A blocking transport as an async one whose futures are ready at once.
+#[derive(Debug)]
+struct Blocking<T>(T);
+
+impl<T: Transport> AsyncTransport for Blocking<T> {
+    type Error = T::Error;
+
+    fn read(
+        &mut self,
+        address: u16,
+        count: u16,
+    ) -> impl Future<Output = Result<Vec<u16>, Failure<T::Error>>> {
+        ready(self.0.read(address, count))
+    }
+
+    fn write(&mut self, address: u16, words: &[u16]) -> impl Future<Output = Result<(), Failure<T::Error>>> {
+        ready(self.0.write(address, words))
+    }
+}
+
+/// The result of a future over [`Blocking`], which never waits: the first poll completes it.
+fn now<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+    }
 }
 
 impl<T: Transport> Device<T> {
     /// A device behind `transport`.
     pub const fn new(transport: T) -> Self {
-        Self { transport, max_read: MAX_READ }
+        Self { inner: AsyncDevice::new(Blocking(transport)) }
     }
 
-    /// Read at most `registers` per request (1..=125); some devices refuse long reads.
+    /// Read at most `registers` per request (8..=125, so that every number fits one request);
+    /// some devices refuse long reads.
     #[must_use]
     pub fn with_max_read(mut self, registers: u16) -> Self {
-        self.max_read = registers.clamp(1, MAX_READ);
+        self.inner = self.inner.with_max_read(registers);
         self
     }
 
     /// The transport.
     pub fn transport(&mut self) -> &mut T {
-        &mut self.transport
+        &mut self.inner.transport.0
     }
 
     /// The transport, giving up the device.
     pub fn into_inner(self) -> T {
-        self.transport
+        self.inner.transport.0
     }
 
     /// Discover the device's models. A refusal ends the chain or moves to the next base
@@ -231,81 +339,46 @@ impl<T: Transport> Device<T> {
     ///
     /// [`DeviceError::Transport`].
     pub fn discover(&mut self) -> Result<Inventory, DeviceError<T::Error>> {
-        let mut discovery = Discovery::new();
-        while let Some(read) = discovery.next_read() {
-            match self.transport.read(read.address, read.count) {
-                Ok(words) => discovery.feed(&words),
-                Err(Failure::Refused(code)) => discovery.refused(code),
-                Err(Failure::Failed(e)) => return Err(DeviceError::Transport(e)),
-            }
-        }
-        Ok(discovery.finish())
+        now(self.inner.discover())
     }
 
-    /// Read and decode one model, in requests of at most the configured size.
+    /// As [`discover`](Self::discover), for a device whose map starts at `base` instead of one of
+    /// [`BASES`](crate::BASES).
     ///
     /// # Errors
     ///
-    /// [`DeviceError::Transport`], [`DeviceError::Refused`], or [`DeviceError::Sunspec`] when
-    /// the registers no longer hold the model discovery found.
+    /// As [`discover`](Self::discover).
+    pub fn discover_at(&mut self, base: u16) -> Result<Inventory, DeviceError<T::Error>> {
+        now(self.inner.discover_at(base))
+    }
+
+    /// Read and decode one model, in requests of at most the configured size that never cut a
+    /// value in two ([`Found::next_read`]).
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceError::Transport`], [`DeviceError::Refused`], or [`DeviceError::Sunspec`] when an
+    /// answer has another length than asked, or the registers no longer hold the model discovery
+    /// found.
     pub fn read(&mut self, found: &Found) -> Result<Model, DeviceError<T::Error>> {
-        let mut words = Vec::with_capacity(found.registers());
-        for read in found.reads(self.max_read) {
-            match self.transport.read(read.address, read.count) {
-                Ok(w) => words.extend_from_slice(&w),
-                Err(Failure::Refused(code)) => {
-                    return Err(DeviceError::Refused { address: read.address, code });
-                }
-                Err(Failure::Failed(e)) => return Err(DeviceError::Transport(e)),
-            }
-        }
-        Ok(found.decode(words)?)
+        now(self.inner.read(found))
     }
 
     /// Send a plan's steps in order, stopping at the first that is not acknowledged; then, if
     /// all were, re-read the model and verify. Nothing is retried.
     pub fn apply(&mut self, plan: &Plan) -> Report<T::Error> {
-        let mut report =
-            Report { steps: Vec::with_capacity(plan.steps().len()), verification: None, error: None };
-        for step in plan.steps() {
-            if report.steps.last().is_some_and(|s| *s != StepOutcome::Acknowledged) {
-                report.steps.push(StepOutcome::NotSent);
-                continue;
-            }
-            report.steps.push(match self.transport.write(step.address(), step.words()) {
-                Ok(()) => StepOutcome::Acknowledged,
-                Err(Failure::Refused(code)) => StepOutcome::Refused(code),
-                Err(Failure::Failed(e)) => {
-                    report.error = Some(DeviceError::Transport(e));
-                    StepOutcome::Indeterminate
-                }
-            });
-        }
-        if report.steps.iter().all(|s| *s == StepOutcome::Acknowledged) {
-            match self.verify(plan) {
-                Ok(v) => report.verification = Some(v),
-                Err(e) => report.error = Some(e),
-            }
-        }
-        report
+        now(self.inner.apply(plan))
     }
 
     /// Re-read the plan's model and compare it with the plan, writing nothing: after
-    /// [`Verification::Pending`], once the device has had time to adopt.
+    /// [`Verification::Pending`], once the device has had time to adopt, or to settle an
+    /// indeterminate step.
     ///
     /// # Errors
     ///
     /// A failed or refused read.
     pub fn verify(&mut self, plan: &Plan) -> Result<Verification, DeviceError<T::Error>> {
-        let found = plan_len(plan, &mut self.transport)?;
-        if found.id != plan.model() {
-            // Another model now sits at the plan's address: nothing to compare with.
-            return Ok(Verification::WrongModel {
-                expected: (plan.model(), plan.address()),
-                found: (found.id, plan.address()),
-            });
-        }
-        Ok(plan.verify(&self.read(&found)?))
+        now(self.inner.verify(plan))
     }
 
     /// Find the model a control uses, read it, plan the control, apply and verify it.
@@ -314,34 +387,176 @@ impl<T: Transport> Device<T> {
     ///
     /// [`Error::Unsupported`] when the device publishes none of the control's models; a read
     /// failure; a refusal of the plan. Failures while applying are in the [`Report`].
-    pub fn control<C: Control>(
+    pub fn control<C: Control + ?Sized>(
+        &mut self,
+        inventory: &Inventory,
+        control: &C,
+    ) -> Result<Report<T::Error>, DeviceError<T::Error>> {
+        now(self.inner.control(inventory, control))
+    }
+}
+
+/// [`Device`] over an [`AsyncTransport`]: the same operations, awaited. Its futures are `Send`
+/// when the transport's are.
+///
+/// Dropping one of its futures while a write is under way leaves that write's effect unknown,
+/// and nothing reports it: put timeouts into the transport, as [`Failure::Failed`], not around
+/// [`apply`](Self::apply) or [`control`](Self::control).
+#[derive(Debug)]
+pub struct AsyncDevice<T> {
+    transport: T,
+    max_read: u16,
+}
+
+/// The shortest read [`Device::with_max_read`] allows: the longest point that is a number or an
+/// address, `ipv6addr`.
+const MIN_READ: u16 = 8;
+
+impl<T: AsyncTransport> AsyncDevice<T> {
+    /// A device behind `transport`.
+    pub const fn new(transport: T) -> Self {
+        Self { transport, max_read: MAX_READ }
+    }
+
+    /// As [`Device::with_max_read`].
+    #[must_use]
+    pub fn with_max_read(mut self, registers: u16) -> Self {
+        self.max_read = registers.clamp(MIN_READ, MAX_READ);
+        self
+    }
+
+    /// The transport.
+    pub const fn transport(&mut self) -> &mut T {
+        &mut self.transport
+    }
+
+    /// The transport, giving up the device.
+    pub fn into_inner(self) -> T {
+        self.transport
+    }
+
+    /// As [`Device::discover`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Device::discover`].
+    pub async fn discover(&mut self) -> Result<Inventory, DeviceError<T::Error>> {
+        self.walk(Discovery::new()).await
+    }
+
+    /// As [`Device::discover_at`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Device::discover`].
+    pub async fn discover_at(&mut self, base: u16) -> Result<Inventory, DeviceError<T::Error>> {
+        self.walk(Discovery::at(base)).await
+    }
+
+    async fn walk(&mut self, mut discovery: Discovery) -> Result<Inventory, DeviceError<T::Error>> {
+        while let Some(read) = discovery.next_read() {
+            match self.transport.read(read.address, read.count).await {
+                Ok(words) => discovery.feed(&words),
+                Err(Failure::Refused(code)) => discovery.refused(code),
+                Err(Failure::Failed(e)) => return Err(DeviceError::Transport(e)),
+            }
+        }
+        Ok(discovery.finish())
+    }
+
+    /// As [`Device::read`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Device::read`].
+    pub async fn read(&mut self, found: &Found) -> Result<Model, DeviceError<T::Error>> {
+        let mut words = Vec::with_capacity(found.registers());
+        while let Some(read) = found.next_read(&words, self.max_read) {
+            words.extend(self.registers(found.id, read).await?);
+        }
+        Ok(found.decode(words)?)
+    }
+
+    /// Exactly the registers of `read`: an answer of another length would shift every value
+    /// after it.
+    async fn registers(&mut self, model: u16, read: Read) -> Result<Vec<u16>, DeviceError<T::Error>> {
+        let Read { address, count } = read;
+        match self.transport.read(address, count).await {
+            Ok(words) if words.len() == usize::from(count) => Ok(words),
+            Ok(words) => {
+                Err(Error::Length { model, address, expected: usize::from(count), got: words.len() }.into())
+            }
+            Err(Failure::Refused(code)) => Err(DeviceError::Refused { address, code }),
+            Err(Failure::Failed(e)) => Err(DeviceError::Transport(e)),
+        }
+    }
+
+    /// As [`Device::apply`].
+    pub async fn apply(&mut self, plan: &Plan) -> Report<T::Error> {
+        let mut report = Report {
+            plan: plan.clone(),
+            steps: Vec::with_capacity(plan.steps().len()),
+            verification: None,
+            error: None,
+        };
+        for step in plan.steps() {
+            if report.steps.last().is_some_and(|s| *s != StepOutcome::Acknowledged) {
+                report.steps.push(StepOutcome::NotSent);
+                continue;
+            }
+            report.steps.push(match self.transport.write(step.address(), step.words()).await {
+                Ok(()) => StepOutcome::Acknowledged,
+                Err(Failure::Refused(code)) => StepOutcome::of_exception(code),
+                Err(Failure::Failed(e)) => {
+                    report.error = Some(DeviceError::Transport(e));
+                    StepOutcome::Indeterminate { code: None }
+                }
+            });
+        }
+        if report.steps.iter().all(|s| *s == StepOutcome::Acknowledged) {
+            match self.verify(plan).await {
+                Ok(v) => report.verification = Some(v),
+                Err(e) => report.error = Some(e),
+            }
+        }
+        report
+    }
+
+    /// As [`Device::verify`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Device::verify`].
+    pub async fn verify(&mut self, plan: &Plan) -> Result<Verification, DeviceError<T::Error>> {
+        // The header as the device has it now: the model may have moved or changed its length.
+        let address = plan.address();
+        let header = self.registers(plan.model(), Read { address, count: 2 }).await?;
+        let (id, len) = match header.as_slice() {
+            [id, len, ..] => (*id, *len),
+            _ => (0, 0),
+        };
+        if id != plan.model() {
+            return Ok(Verification::WrongModel { expected: (plan.model(), address), found: (id, address) });
+        }
+        let found = Found { id, address, len, def: crate::def::model(id) };
+        Ok(plan.verify(&self.read(&found).await?))
+    }
+
+    /// As [`Device::control`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Device::control`].
+    pub async fn control<C: Control + ?Sized>(
         &mut self,
         inventory: &Inventory,
         control: &C,
     ) -> Result<Report<T::Error>, DeviceError<T::Error>> {
         let found =
             inventory.first_of(control.models()).ok_or_else(|| crate::control::unsupported(control))?;
-        let model = self.read(found)?;
+        let model = self.read(found).await?;
         let plan = control.plan(&model)?;
-        Ok(self.apply(&plan))
-    }
-}
-
-/// The model header at the plan's address as the device now has it, to re-read the whole model.
-fn plan_len<T: Transport>(plan: &Plan, transport: &mut T) -> Result<Found, DeviceError<T::Error>> {
-    let header = match transport.read(plan.address(), 2) {
-        Ok(w) => w,
-        Err(Failure::Refused(code)) => return Err(DeviceError::Refused { address: plan.address(), code }),
-        Err(Failure::Failed(e)) => return Err(DeviceError::Transport(e)),
-    };
-    match header.as_slice() {
-        [id, len] => Ok(Found { id: *id, address: plan.address(), len: *len, def: crate::def::model(*id) }),
-        _ => Err(DeviceError::Sunspec(Error::Length {
-            model: plan.model(),
-            address: plan.address(),
-            expected: 2,
-            got: header.len(),
-        })),
+        Ok(self.apply(&plan).await)
     }
 }
 

@@ -172,10 +172,12 @@ fn found_models_are_read_in_chunks_and_decoded() {
     let image = Image::sunspec(40_000, &[&model(1), &model(160)]);
     let (inv, _) = run(&image, Discovery::new());
     let found = inv.find(1).unwrap();
-    let reads: Vec<_> = found.reads(30).collect();
-    assert_eq!(reads.iter().map(|r| r.count).sum::<u16>(), 68);
-    assert!(reads.iter().all(|r| r.count <= 30));
-    let words: Vec<u16> = reads.iter().flat_map(|r| image.read(*r).unwrap()).collect();
+    let mut words = Vec::new();
+    while let Some(read) = found.next_read(&words, 30) {
+        assert!((1..=30).contains(&read.count));
+        words.extend(image.read(read).unwrap());
+    }
+    assert_eq!(words.len(), 68);
     assert_eq!(found.decode(words).unwrap().id(), 1);
 }
 
@@ -246,4 +248,53 @@ fn a_header_refused_with_exception_01_is_incomplete() {
     let inv = d.finish();
     assert_eq!(inv.end(), End::Exception { address: 40_070, code: 1 });
     assert!(!inv.is_complete());
+}
+
+/// Every model with 1, 4 and 9 instances of its groups, read in requests of several sizes: no
+/// request boundary lies inside a number, an address or a `sync` group.
+#[test]
+fn no_read_cuts_a_value_in_two() {
+    use sunspec_kit::PointType;
+    let mut chunked = 0;
+    for def in sunspec_kit::models() {
+        for repeats in [1, 4, 9] {
+            let model = Model::blank_with(def.id, 40_002, repeats).unwrap();
+            let image = Image::sunspec(40_000, &[model.words()]);
+            let inventory = image.discover();
+            let found = inventory.models()[0];
+            for max in [8, 50, 125] {
+                let (mut words, mut ends) = (Vec::new(), Vec::new());
+                while let Some(read) = found.next_read(&words, max) {
+                    assert!((1..=max).contains(&read.count), "model {}", def.id);
+                    words.extend(image.read(read).unwrap());
+                    ends.push(read.address + read.count);
+                }
+                assert_eq!(words, model.words(), "model {}", def.id);
+                chunked += usize::from(ends.len() > 1);
+                for p in model.points().filter(|p| p.def().ty != PointType::String) {
+                    let inside = p.address() + 1..p.address() + p.def().size;
+                    assert!(!ends.iter().any(|e| inside.contains(e)), "model {} {}", def.id, p.path());
+                    let group = p.group().unwrap();
+                    if group.def().sync {
+                        let inside = group.address() + 1..group.address() + 2;
+                        assert!(!ends.iter().any(|e| inside.contains(e)), "model {} {}", def.id, p.path());
+                    }
+                }
+            }
+        }
+    }
+    assert!(chunked > 200, "{chunked}");
+}
+
+#[test]
+fn a_map_at_another_base_is_found_when_named() {
+    let mut device = sunspec_kit::Device::new(Image::sunspec(40_001, &[&model(1)]));
+    assert_eq!(device.discover().unwrap().end(), End::NotSunSpec);
+    let inventory = device.discover_at(40_001).unwrap();
+    assert_eq!((inventory.base(), inventory.end()), (Some(40_001), End::Marker));
+    assert_eq!(device.discover_at(30_000).unwrap().end(), End::NotSunSpec);
+
+    let mut edge = Discovery::at(u16::MAX);
+    edge.feed(&[0x5375, 0x6e53]);
+    assert_eq!(edge.finish().end(), End::Overflow { address: u16::MAX });
 }

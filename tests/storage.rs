@@ -87,3 +87,33 @@ fn model_124_takes_a_minimum_reserve_only() {
     assert_eq!(order(&plan), ["MinRsvPct"]);
     assert!(reason(&BatteryReserve::between(15.0, 90.0), &storage()).contains("only a minimum"));
 }
+
+#[test]
+fn a_minimum_alone_stays_inside_the_band_the_device_has() {
+    assert!(reason(&BatteryReserve::min(96.0), &battery()).contains("above SoCMax"));
+    let mut m = battery();
+    m.set("SoCRsvMin", 10).unwrap();
+    m.set("SocRsvMax", 60).unwrap();
+    assert!(reason(&BatteryReserve::min(70.0), &m).contains("SocRsvMax"));
+    assert!(BatteryReserve::min(50.0).plan(&m).is_ok());
+    // Moving the band up: the maximum first, or the band would be upside down in between.
+    assert_eq!(order(&BatteryReserve::between(70.0, 90.0).plan(&m).unwrap()), ["SocRsvMax", "SoCRsvMin"]);
+    assert_eq!(order(&BatteryReserve::between(20.0, 50.0).plan(&m).unwrap()), ["SoCRsvMin", "SocRsvMax"]);
+}
+
+#[test]
+fn a_rate_limit_without_reversion_clears_an_old_timeout() {
+    let mut m = storage();
+    m.set("InOutWRte_RvrtTms", 300).unwrap();
+    let plan = StorageLimit::charge(50.0).plan(&m).unwrap();
+    assert_eq!(order(&plan), ["InWRte", "InOutWRte_RvrtTms", "StorCtl_Mod"]);
+}
+
+#[test]
+fn a_rate_limit_is_never_rounded_up() {
+    let mut m = Model::blank(124, 40_100).unwrap();
+    m.set("InOutWRte_SF", 0).unwrap();
+    let plan = StorageLimit::charge(50.9).with_discharge(-50.9).plan(&m).unwrap();
+    assert_eq!(m.apply(&plan).map(|()| m.get("InWRte").unwrap().to_string()).unwrap(), "50");
+    assert_eq!(m.get("OutWRte").unwrap().to_string(), "-50");
+}

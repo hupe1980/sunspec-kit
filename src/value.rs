@@ -3,7 +3,9 @@
 use crate::def::Symbol;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 use core::fmt;
+use core::hash::{Hash, Hasher};
 use core::net::{Ipv4Addr, Ipv6Addr};
 
 /// An exact decimal number: `mantissa × 10^exponent`.
@@ -17,8 +19,12 @@ use core::net::{Ipv4Addr, Ipv6Addr};
 /// let d = Decimal::new(2301, -1);
 /// assert_eq!(d.to_string(), "230.1");
 /// assert_eq!(d.to_f64(), 230.1);
+///
+/// // Compared as numbers, whatever the scale factor.
+/// assert_eq!(Decimal::new(2310, -1), Decimal::new(231, 0));
+/// assert!(d < Decimal::new(231, 0));
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy)]
 pub struct Decimal {
     mantissa: i128,
     exponent: i8,
@@ -45,6 +51,40 @@ impl Decimal {
         self.exponent
     }
 
+    /// The shortest decimal that reads back as `v`: `0.1` is `1e-1`, not the binary fraction
+    /// next to it. `None` when `v` is not finite or its exponent does not fit.
+    ///
+    /// ```
+    /// use sunspec_kit::Decimal;
+    /// assert_eq!(Decimal::from_f64(0.285), Some(Decimal::new(285, -3)));
+    /// assert_eq!(Decimal::from_f64(f64::NAN), None);
+    /// ```
+    pub fn from_f64(v: f64) -> Option<Self> {
+        if !v.is_finite() {
+            return None;
+        }
+        // `{:e}` prints the shortest digits that read back as `v`: at most 17 of them.
+        let text = alloc::format!("{v:e}");
+        let (digits, exponent) = text.split_once('e')?;
+        let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
+        let mantissa = alloc::format!("{int}{frac}").parse().ok()?;
+        let exponent = exponent.parse::<i32>().ok()? - i32::try_from(frac.len()).ok()?;
+        Some(Self { mantissa, exponent: i8::try_from(exponent).ok()? })
+    }
+
+    /// Mantissa and exponent without trailing zeros: the same for equal numbers.
+    const fn reduced(self) -> (i128, i16) {
+        let (mut m, mut e) = (self.mantissa, self.exponent as i16);
+        if m == 0 {
+            return (0, 0);
+        }
+        while m % 10 == 0 {
+            m /= 10;
+            e += 1;
+        }
+        (m, e)
+    }
+
     /// The nearest `f64`. Exact for every scale factor SunSpec allows and every mantissa up
     /// to 2^53, because `10^k` for `k ≤ 22` is exact in `f64` and division rounds once.
     #[allow(clippy::cast_precision_loss)]
@@ -62,6 +102,45 @@ impl Decimal {
                 }
                 v
             }
+        }
+    }
+}
+
+impl PartialEq for Decimal {
+    fn eq(&self, other: &Self) -> bool {
+        self.reduced() == other.reduced()
+    }
+}
+
+impl Eq for Decimal {}
+
+impl Hash for Decimal {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.reduced().hash(state);
+    }
+}
+
+impl PartialOrd for Decimal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Decimal {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let ((a, ea), (b, eb)) = (self.reduced(), other.reduced());
+        if a.signum() != b.signum() || a == 0 {
+            return a.signum().cmp(&b.signum());
+        }
+        // Bring the larger exponent down to the smaller. When that does not fit an i128, its
+        // magnitude is beyond any mantissa, so its sign decides.
+        let scaled = |m: i128, by: i16| {
+            10i128.checked_pow(u32::from(by.unsigned_abs())).and_then(|p| m.checked_mul(p))
+        };
+        if ea >= eb {
+            scaled(a, ea - eb).map_or_else(|| a.signum().cmp(&0), |a| a.cmp(&b))
+        } else {
+            scaled(b, eb - ea).map_or_else(|| 0.cmp(&b.signum()), |b| a.cmp(&b))
         }
     }
 }

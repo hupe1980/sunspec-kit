@@ -24,6 +24,21 @@ test:
     # The core is `no_std` + `alloc`: it builds for a bare-metal target.
     cargo build --locked --lib --target thumbv7em-none-eabihf
 
+# Against independent SunSpec stacks, as interop.yml does (Docker, with host networking).
+interop:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pin() { sed -n "s/^  $1: //p" .github/workflows/interop.yml; }
+    dir="$PWD/target/interop"
+    for name in baseline edge altbase der; do
+        mkdir -p "$dir/$name"
+        docker run --rm "$(pin PYSUNSPEC2)" print-fixture "$name" > "$dir/$name/fixture.json"
+    done
+    run="docker run --rm --network host -v $dir:$dir:ro"
+    SUNSPEC_INTEROP_FIXTURES="$dir" SUNSPEC_INTEROP_PYSUNSPEC2="$run $(pin PYSUNSPEC2)" \
+        SUNSPEC_INTEROP_CBSIGMA="$run $(pin CBSIGMA)" \
+        cargo test --locked --all-features --test interop -- --nocapture
+
 # Regenerate src/generated.rs from definitions/ (after updating the pin).
 generate:
     SUNSPEC_BLESS=1 cargo test --test generate

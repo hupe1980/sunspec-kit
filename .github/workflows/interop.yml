@@ -1,0 +1,52 @@
+# sunspec-kit against independent SunSpec stacks, both roles: tests/interop.rs.
+#
+# The peers are the images of https://github.com/otfabric/sunspec-interop v0.3.2 (MIT), pinned by
+# digest: pysunspec2 1.3.8, and cB-Sigma sunspec v0.3.0 with sunspec-sim v0.3.0. Separate from
+# ci.yml, so that an outage of the image registry does not block a release.
+name: Interop
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: interop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  PYSUNSPEC2: ghcr.io/otfabric/sunspec-interop-pysunspec2@sha256:b6dd61cd99d84525fa6097dac13d0836d5a24e6e7d62c716c4979162a39a3aaf
+  CBSIGMA: ghcr.io/otfabric/sunspec-interop-cbsigma@sha256:085a34780e0861c3e6bf520c5036b7273b29fd1150d8d3850d1acb51672b790c
+
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Pull the peers and take the fixtures from one of them
+        run: |
+          set -euo pipefail
+          docker pull -q "$PYSUNSPEC2" & docker pull -q "$CBSIGMA" & wait
+          for name in baseline edge altbase der; do
+            mkdir -p "$RUNNER_TEMP/fixtures/$name"
+            docker run --rm "$PYSUNSPEC2" print-fixture "$name" > "$RUNNER_TEMP/fixtures/$name/fixture.json"
+          done
+          chmod -R a+rX "$RUNNER_TEMP/fixtures"
+      - name: Test both roles against each peer
+        run: |
+          run="docker run --rm --network host -v $RUNNER_TEMP/fixtures:$RUNNER_TEMP/fixtures:ro"
+          export SUNSPEC_INTEROP_FIXTURES="$RUNNER_TEMP/fixtures"
+          export SUNSPEC_INTEROP_PYSUNSPEC2="$run $PYSUNSPEC2"
+          export SUNSPEC_INTEROP_CBSIGMA="$run $CBSIGMA"
+          cargo test --locked --all-features --test interop -- --nocapture

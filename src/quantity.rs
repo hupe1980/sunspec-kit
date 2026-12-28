@@ -25,19 +25,16 @@ pub enum Quantity {
     Frequency,
     /// Phase A (or the line-to-neutral average for 701) voltage, V.
     Voltage,
-    /// Total AC current, A.
-    Current,
+    /// Total AC current, A. (A battery's `W` and `A` in model 802 are on its DC bus: read them
+    /// by path.)
+    AcCurrent,
     /// Battery state of charge, percent.
     StateOfCharge,
 }
 
 /// The point each model family uses for each quantity: (models, quantity, point).
 const MAP: &[(&[u16], Quantity, &str)] = &[
-    (
-        &[101, 102, 103, 111, 112, 113, 201, 202, 203, 204, 211, 212, 213, 214, 701, 802],
-        Quantity::AcPower,
-        "W",
-    ),
+    (&[101, 102, 103, 111, 112, 113, 201, 202, 203, 204, 211, 212, 213, 214, 701], Quantity::AcPower, "W"),
     (&[101, 102, 103, 111, 112, 113], Quantity::AcEnergyExported, "WH"),
     (&[201, 202, 203, 204, 211, 212, 213, 214], Quantity::AcEnergyExported, "TotWhExp"),
     (&[701], Quantity::AcEnergyExported, "TotWhInj"),
@@ -46,11 +43,7 @@ const MAP: &[(&[u16], Quantity, &str)] = &[
     (&[101, 102, 103, 111, 112, 113, 201, 202, 203, 204, 211, 212, 213, 214, 701], Quantity::Frequency, "Hz"),
     (&[101, 102, 103, 111, 112, 113, 201, 202, 203, 204, 211, 212, 213, 214], Quantity::Voltage, "PhVphA"),
     (&[701], Quantity::Voltage, "LNV"),
-    (
-        &[101, 102, 103, 111, 112, 113, 201, 202, 203, 204, 211, 212, 213, 214, 701, 802],
-        Quantity::Current,
-        "A",
-    ),
+    (&[101, 102, 103, 111, 112, 113, 201, 202, 203, 204, 211, 212, 213, 214, 701], Quantity::AcCurrent, "A"),
     (&[124], Quantity::StateOfCharge, "ChaState"),
     (&[802, 713], Quantity::StateOfCharge, "SoC"),
 ];
@@ -63,7 +56,7 @@ impl Quantity {
             Self::AcEnergyExported | Self::AcEnergyImported => "Wh",
             Self::Frequency => "Hz",
             Self::Voltage => "V",
-            Self::Current => "A",
+            Self::AcCurrent => "A",
             Self::StateOfCharge => "%",
         }
     }

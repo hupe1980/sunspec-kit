@@ -4,7 +4,7 @@ description = "How SunSpec registers become values: paths, scale factors, not-im
 weight = 30
 
 [extra]
-head_title = "Decode SunSpec registers: scale factors, not-implemented values"
+head_title = "Decode SunSpec registers and scale factors"
 +++
 
 Every model of the SunSpec Alliance's published definitions is compiled into the crate
@@ -39,7 +39,8 @@ address, raw registers). `Model::points()` iterates every point in register orde
 
 `Decimal` is exact: mantissa and power-of-ten exponent, as the device sent them. It prints
 without rounding (`2310 × 10⁻¹` is `231.0`), and `to_f64()` converts when you want a float.
-`Value::as_f64()` works for numbers and floats alike.
+`Value::as_f64()` works for numbers and floats alike. Decimals compare by value: 60.0
+equals 60.
 
 ## Not implemented
 
@@ -113,12 +114,13 @@ by meaning:
 ```rust
 use sunspec_kit::{Identity, Quantity};
 
-let power = inverter.quantity(Quantity::AcPower)?;   // W: inverters, meters, 701, 802
+let power = inverter.quantity(Quantity::AcPower)?;   // W: inverters, meters, 701
 let soc = battery.quantity(Quantity::StateOfCharge)?; // SoC in 124, 713, 802
 let who = Identity::from_model(&common)?;            // manufacturer, model, version, serial
 ```
 
 `Quantity::models()` lists the models that carry a quantity and `Quantity::unit()` its unit.
+`AcPower` and `AcCurrent` cover the AC side: read a battery's DC power, `W` in model 802, by path.
 
 ## Cost
 

@@ -12,7 +12,7 @@
 //! device's active one, so adopting changes only what was asked. A re-read verifies that the
 //! adoption COMPLETED and the active curve holds the planned registers.
 
-use crate::control::{Control, unsupported};
+use crate::control::{Control, reversion, unsupported};
 use crate::error::Error;
 use crate::model::Model;
 use crate::write::{Expect, Input, Plan, Source};
@@ -45,7 +45,8 @@ pub enum TripKind {
     MomentaryCessation,
 }
 
-/// The quantity a curve's y values are a percentage of (`DeptRef`).
+/// The quantity a percentage refers to: a curve's y values (`DeptRef`), or a
+/// [`ReactivePower`](crate::ReactivePower) setpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reference {
     /// Maximum active power, `WMax`.
@@ -254,11 +255,8 @@ impl Control for Curve {
         if self.kind.is_some() && (self.revert_after.is_some() || self.revert_to.is_some()) {
             return Err(refuse("RvrtTms", "trip curves have no reversion".into()));
         }
-        if let Some(t) = self.revert_after {
-            top.push(("RvrtTms", t.into()));
-        }
-        if let Some(c) = self.revert_to {
-            top.push(("RvrtCrv", u32::from(c).into()));
+        if self.kind.is_none() {
+            top = revert(model, CURVE, self.slot, self.revert_after, self.revert_to)?;
         }
         let stored = if self.kind.is_some() { TRIP } else { CURVE };
         adopt(model, stored, self.slot, &settings, top)
@@ -392,13 +390,7 @@ impl Control for FrequencyDroop {
         if let Some(p) = self.min_power {
             settings.push(("PMin".into(), p.into()));
         }
-        let mut top: Vec<(&str, Input<'_>)> = Vec::new();
-        if let Some(t) = self.revert_after {
-            top.push(("RvrtTms", t.into()));
-        }
-        if let Some(c) = self.revert_to {
-            top.push(("RvrtCtl", u32::from(c).into()));
-        }
+        let top = revert(model, DROOP, self.slot, self.revert_after, self.revert_to)?;
         adopt(model, DROOP, self.slot, &settings, top)
     }
 }
@@ -410,11 +402,54 @@ struct Stored {
     count: &'static str,
     request: &'static str,
     result: &'static str,
+    revert: &'static str,
 }
 
-const CURVE: Stored = Stored { group: "Crv", count: "NCrv", request: "AdptCrvReq", result: "AdptCrvRslt" };
-const TRIP: Stored = Stored { group: "Crv", count: "NCrvSet", request: "AdptCrvReq", result: "AdptCrvRslt" };
-const DROOP: Stored = Stored { group: "Ctl", count: "NCtl", request: "AdptCtlReq", result: "AdptCtlRslt" };
+const CURVE: Stored =
+    Stored { group: "Crv", count: "NCrv", request: "AdptCrvReq", result: "AdptCrvRslt", revert: "RvrtCrv" };
+const TRIP: Stored = Stored {
+    group: "Crv",
+    count: "NCrvSet",
+    request: "AdptCrvReq",
+    result: "AdptCrvRslt",
+    revert: "RvrtCrv",
+};
+const DROOP: Stored =
+    Stored { group: "Ctl", count: "NCtl", request: "AdptCtlReq", result: "AdptCtlRslt", revert: "RvrtCtl" };
+
+/// The reversion settings: the time, 0 when an earlier control left one, and the stored set.
+fn revert(
+    model: &Model,
+    s: Stored,
+    slot: u16,
+    after: Option<u32>,
+    to: Option<u16>,
+) -> Result<Vec<(&'static str, Input<'static>)>, Error> {
+    let mut top = Vec::new();
+    if let Some(t) = reversion(model, "RvrtTms", after) {
+        top.push(("RvrtTms", t));
+    }
+    if let Some(to) = to {
+        let stored =
+            model.get(s.count).ok().and_then(|v| v.as_decimal()).map(crate::value::Decimal::mantissa);
+        let problem = if to == 0 || stored.is_some_and(|n| i128::from(to) > n) {
+            Some("does not exist")
+        } else if to == slot {
+            Some("is the one being replaced: reverting to it changes nothing")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            return Err(Error::Unrepresentable {
+                model: model.id(),
+                point: s.revert.into(),
+                reason: format!("{} {to} {problem}", s.group),
+            });
+        }
+        top.push((s.revert, u32::from(to).into()));
+    }
+    Ok(top)
+}
 
 /// Write stored set `slot` with the active set's writable registers and `settings` (paths
 /// relative to the set), then `top` (reversion), the adopt request and `Ena`.

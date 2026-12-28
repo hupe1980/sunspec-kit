@@ -1,10 +1,10 @@
 +++
 title = "Controls"
-description = "Set SunSpec power limits, volt-var and other curves, frequency droop and battery limits with register writes that are checked, ordered and verified."
+description = "Set SunSpec power limits, power factor, volt-var curves, frequency droop and battery limits with register writes that are checked, ordered and verified."
 weight = 40
 
 [extra]
-head_title = "SunSpec DER controls: power limit, volt-var, battery limits"
+head_title = "SunSpec DER controls: power limit, volt-var"
 +++
 
 A control is a few register writes in the right order. sunspec-kit builds them as a
@@ -17,6 +17,9 @@ back to verify.
 |---|---|---|
 | `PowerLimit::percent(p)` | 704, then 123 | `WMaxLimPct`, reversion settings, `WMaxLimPctEna` |
 | `PowerSetpoint::watts(w)` | 704 | `WSetMod`, `WSet`, reversion settings, `WSetEna`; negative charges a battery |
+| `PowerFactor::injecting(pf, excitation)`, `::absorbing` | 704 | `PFWInj` (factor and excitation in one write), reversion settings, `PFWInjEna` |
+| `ReactivePower::vars(q)`, `::percent(p, reference)` | 704 | `VarSetMod`, `VarSet` or `VarSetPct`, reversion settings, `VarSetEna`; positive injects |
+| `Connection::Connect`, `::Disconnect` | 703, then 123 | `ES` (permit service), or `Conn` |
 | `Curve::volt_var(points)` | 705 | stored curve 2, `AdptCrvReq`, `Ena` |
 | `Curve::volt_watt(points)` | 706 | as volt-var |
 | `Curve::watt_var(points)` | 712 | as volt-var |
@@ -34,9 +37,17 @@ let report = device.control(&inventory, &PowerLimit::percent(60.0).revert_after(
 let report = device.control(&inventory, &Release::PowerLimit)?;
 ```
 
-`revert_after(seconds)` sets the reversion timer: the device returns to `revert_to` (or its
-default) unless the control is renewed in time. Set it whenever the controller could go
-away; renewing the control restarts the timer.
+**Reversion.** `revert_after(seconds)` makes the device return to `revert_to`, or its default,
+unless the control is renewed in time. Set it whenever the controller could go away. Without it
+the control holds until it is released: a timer an earlier control left in the device is set to
+0, no reversion (§3.2), and a reversion value left enabled is disabled when the new control has
+a timer but names none.
+
+**Rounding.** A limit is rounded toward zero to what the device's scale factor can express:
+66.7 % becomes 66 % on a device that takes whole percents. Setpoints round to the nearest value.
+
+**Connection.** On model 703, `Disconnect` disables `ES`: the device "SHALL cease to energize and
+trip" (§4.3). `Connect` enables it, and the device returns by its enter-service settings.
 
 ### Why this order
 
@@ -70,10 +81,15 @@ The plan writes stored curve 2 (`.slot(n)` picks another), then the reversion se
 from the active curve, so adopting changes only what you asked; registers are copied as
 they are, and a value the device reports as not implemented is left alone.
 
-The plan is refused, before anything is sent, when the curve has no points or more than the
-device supports (`NPt`), when x does not strictly increase (volt-var, volt-watt, watt-var),
-when the slot is 1, beyond `NCrv`, or read-only, and for any value the point encodings
-cannot hold. `relative_to(Reference::VarMax)` changes what y is a percentage of.
+The plan is refused, before anything is sent, when
+
+- the curve has no points, or more than the device supports (`NPt`);
+- x does not strictly increase (volt-var, volt-watt, watt-var);
+- the slot is 1, beyond `NCrv`, or read-only;
+- `revert_to` names no stored curve, or the one being written;
+- the point encodings cannot hold a value.
+
+`relative_to(Reference::VarMax)` changes what y is a percentage of.
 
 A trip model (707 low voltage, 708 high voltage, 709 low frequency, 710 high frequency)
 holds must-trip, may-trip and momentary-cessation curves as one set. `Curve::trip` changes
@@ -86,11 +102,10 @@ active curve holding every planned register. `AdptCrvReq` is not compared: a dev
 reset it. While the device reports `IN_PROGRESS`, the report is pending:
 
 ```rust
-let plan = curve.plan(&device.read(found)?)?;
-let report = device.apply(&plan);
+let report = device.control(&inventory, &curve)?;
 if report.is_pending() {
     // later, without writing again:
-    let verification = device.verify(&plan)?;
+    let verification = device.verify(&report.plan)?;
 }
 ```
 
@@ -114,17 +129,19 @@ let report = device.control(&inventory, &BatteryReserve::between(20.0, 90.0))?;
 
 `StorCtl_Mod` is written last and enables only the limits set: CHARGE for a charge limit,
 DISCHARGE for a discharge limit. Rates are −100..=100 %; a negative rate is the vendor's to
-define (forced charging or discharging, on some devices). A reserve on model 802 is refused
-outside the battery's own `SoCMin`..`SoCMax`.
+define (forced charging or discharging, on some devices). A reserve on model 802
+must lie within the battery's own `SoCMin`..`SoCMax`, and a minimum given alone must not exceed the
+maximum in force.
 
 ## Checked before sending
 
-A plan is refused, and nothing is sent, when a value
+A plan is refused, and nothing is sent, when it names a point that is read-only, missing from the
+model or already in the plan, or when a value
 
 - is outside the point's type: a negative value for a uint16, 70 000 for an int16;
 - is the type's not-implemented value, which a device would read as "not implemented";
-- cannot be represented with the device's scale factor: 60.005 % with `WMaxLimPct_SF = -2`;
-- names a read-only point, a point the model lacks, or an enum symbol it does not define;
+- would round to 0 without being 0: a setpoint of 0.4 W on a device that takes whole watts;
+- is an enum symbol the point does not define;
 - falls outside the control's own range: a limit outside 0..=100 %.
 
 The scale factors the encoding used are part of the plan: verification fails if the device
@@ -137,25 +154,27 @@ acknowledged. Nothing is retried. The `Report` holds one outcome per step:
 
 | `StepOutcome` | |
 |---|---|
-| `Acknowledged` | the device answered the write |
-| `Refused(code)` | the device answered with exception `code`: not applied |
-| `Indeterminate` | no valid answer (timeout, lost connection): it may or may not have been applied |
+| `Acknowledged` | the device confirmed the write |
+| `Refused(code)` | exception 01, 02, 03, 06 or 0A: not applied |
+| `Indeterminate { code }` | no valid answer, or exception 04, 05, 0B or an unknown one: it may have been applied |
 | `NotSent` | an earlier step did not succeed |
+
+Exception 04 can mean a failure while carrying the write out, 05 that the device is still working
+on it, and 0B that a gateway heard nothing from the device (MODBUS Application Protocol
+Specification V1.1b3, §7). Some SunSpec devices also refuse an invalid value with 04 (DIM v1.2
+§6.6), so read the device to know.
 
 When every step is acknowledged, the model is read again and compared with the plan:
 `Verified`, `Mismatch` (each point with what was planned and what was read), `Pending`
 (an adoption in progress), or `WrongModel` when the device's map changed.
-`report.is_verified()` is the one check most code needs; `report.is_indeterminate()` means:
-read the device before acting again.
 
-The re-read follows the write directly: the specification expects a device to reflect a
-successful write within 1000 ms (DIM v1.2 §6.5). Verified means the registers agree, and
-by the same section it "does not imply any updates to operational behavior": that shows
-in the device's measurements, and whether it meets a grid code is outside what registers
-can show.
+- `report.is_verified()` is the one check most code needs.
+- After `report.is_indeterminate()`, `device.verify(&report.plan)` reads the registers back and
+  settles it, without writing.
 
-A device refuses an invalid value, a read-only or an unimplemented register with
-exception 2, 3 or 4 (DIM v1.2 §6.6); the step's outcome is `Refused(code)`.
+Verified means that the registers agree. It "does not imply any updates to operational behavior"
+(DIM v1.2 §6.5): that shows in the device's measurements, and compliance with a grid code is
+outside what registers can show.
 
 ## Plans of your own
 
@@ -163,11 +182,7 @@ Any writable point can be planned by path, with the same checks:
 
 ```rust
 let model = device.read(inventory.find(704).ok_or("no DER controls")?)?;
-let plan = model.plan([
-    ("PFWInj.PF", 0.95.into()),
-    ("PFWInj.Ext", "UNDER_EXCITED".into()),
-    ("PFWInjEna", "ENABLED".into()),
-])?;
+let plan = model.plan([("WRmp", 20.into()), ("AntiIslEna", "ENABLED".into())])?;
 print!("{plan}");
 let report = device.apply(&plan);
 ```

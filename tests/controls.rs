@@ -1,6 +1,9 @@
 //! Checked writes and typed controls against simulated models.
 
-use sunspec_kit::{Control, Error, Model, PowerLimit, PowerSetpoint, Release, ScaleProblem, Verification};
+use sunspec_kit::{
+    Connection, Control, Decimal, Error, Excitation, Model, PowerFactor, PowerLimit, PowerSetpoint,
+    ReactivePower, Reference, Release, ScaleProblem, Verification,
+};
 
 fn der(sf: i32) -> Model {
     let mut m = Model::blank(704, 40_100).unwrap();
@@ -206,4 +209,163 @@ fn every_writable_point_round_trips() {
         }
     }
     assert!(checked > 1_000, "{checked}");
+}
+
+fn words(plan: &sunspec_kit::Plan, path: &str) -> Vec<u16> {
+    plan.steps().iter().flat_map(sunspec_kit::Step::written).find(|w| w.path == path).unwrap().words.clone()
+}
+
+#[test]
+fn a_limit_is_never_rounded_above_the_request() {
+    for (sf, percent, raw) in [
+        (0, 59.6, 59),
+        (-1, 33.35, 333),
+        (-2, 0.29, 29),
+        (-2, 60.0, 6000),
+        (0, 100.0, 100),
+        (0, 0.4, 0),
+        (1, 99.0, 9),
+    ] {
+        let plan = PowerLimit::percent(percent).plan(&der(sf)).unwrap();
+        assert_eq!(words(&plan, "WMaxLimPct"), [raw], "{percent} % at {sf}");
+    }
+    let mut legacy = Model::blank(123, 0).unwrap();
+    legacy.set("WMaxLimPct_SF", 0).unwrap();
+    let plan = PowerLimit::percent(59.6).plan(&legacy).unwrap();
+    assert_eq!(words(&plan, "WMaxLimPct"), [59]);
+}
+
+#[test]
+fn floats_are_rounded_as_the_decimals_they_print() {
+    // In binary, 1.005 × 100 is 100.49999999999999 and 0.285 × 100 is 28.499999999999996.
+    let m = der(-2);
+    assert_eq!(m.write("WMaxLimPct", 1.005).unwrap().steps()[0].words(), [101]);
+    assert_eq!(m.write("WMaxLimPct", 0.285).unwrap().steps()[0].words(), [29]);
+}
+
+#[test]
+fn a_number_that_would_vanish_is_refused() {
+    let m = der(0);
+    for v in [0.4, -0.4, 1e-30] {
+        assert!(matches!(m.write("WSet", v), Err(Error::Unrepresentable { .. })), "{v}");
+    }
+    assert_eq!(m.write("WSet", 0.0).unwrap().steps()[0].words(), [0, 0]);
+}
+
+#[test]
+fn extreme_numbers_are_refused_not_overflowed() {
+    let m = der(0);
+    for d in [Decimal::new(i128::MAX, 127), Decimal::new(i128::MIN, 0), Decimal::new(i128::MAX, -1)] {
+        assert!(matches!(m.write("WSet", d), Err(Error::Unrepresentable { .. })));
+    }
+    assert!(m.write("WSet", Decimal::new(i128::MAX, -38)).is_ok()); // 1.7
+    for v in [f64::MAX, f64::MIN, f64::MIN_POSITIVE] {
+        assert!(matches!(m.write("WSet", v), Err(Error::Unrepresentable { .. })));
+    }
+}
+
+#[test]
+fn a_timeout_left_by_an_earlier_control_is_cleared() {
+    let mut m = der(0);
+    m.set("WMaxLimPctRvrtTms", 900).unwrap();
+    let plan = PowerLimit::percent(60.0).plan(&m).unwrap();
+    assert_eq!(order(&plan), ["WMaxLimPct", "WMaxLimPctRvrtTms", "WMaxLimPctEna"]);
+    assert_eq!(words(&plan, "WMaxLimPctRvrtTms"), [0, 0]);
+    // Nothing to clear: nothing more to write.
+    m.set("WMaxLimPctRvrtTms", 0).unwrap();
+    assert_eq!(order(&PowerLimit::percent(60.0).plan(&m).unwrap()), ["WMaxLimPct", "WMaxLimPctEna"]);
+
+    let mut legacy = Model::blank(123, 0).unwrap();
+    legacy.set("WMaxLimPct_SF", 0).unwrap();
+    legacy.set("WMaxLimPct_RvrtTms", 60).unwrap();
+    assert_eq!(words(&PowerLimit::percent(60.0).plan(&legacy).unwrap(), "WMaxLimPct_RvrtTms"), [0]);
+}
+
+#[test]
+fn a_reversion_value_left_by_an_earlier_control_is_disabled() {
+    let mut m = der(0);
+    m.set("WMaxLimPctRvrt", 30).unwrap();
+    m.set("WMaxLimPctEnaRvrt", "ENABLED").unwrap();
+    let plan = PowerLimit::percent(60.0).revert_after(900).plan(&m).unwrap();
+    assert_eq!(words(&plan, "WMaxLimPctEnaRvrt"), [0]);
+}
+
+#[test]
+fn a_point_is_planned_once() {
+    let m = der(0);
+    let twice = m.plan([("WMaxLimPct", 50.into()), ("WMaxLimPct", 60.into())]);
+    assert!(matches!(twice, Err(Error::Path { .. })), "{twice:?}");
+}
+
+#[test]
+fn a_power_factor_is_written_with_its_excitation_then_enabled() {
+    let mut m = der(0);
+    m.set("PF_SF", -3).unwrap();
+    let plan = PowerFactor::injecting(0.95, Excitation::Under)
+        .revert_to(1.0, Excitation::Over)
+        .revert_after(600)
+        .plan(&m)
+        .unwrap();
+    assert_eq!(
+        order(&plan),
+        [
+            "PFWInj.PF",
+            "PFWInj.Ext",
+            "PFWInjRvrt.PF",
+            "PFWInjRvrt.Ext",
+            "PFWInjEnaRvrt",
+            "PFWInjRvrtTms",
+            "PFWInjEna"
+        ]
+    );
+    assert_eq!(plan.steps()[0].words(), [950, 1, 1000, 0]);
+    let mut after = m.clone();
+    after.apply(&plan).unwrap();
+    assert!(plan.verify(&after).is_verified());
+
+    let absorbing = PowerFactor::absorbing(0.9, Excitation::Over).plan(&m).unwrap();
+    assert_eq!(order(&absorbing), ["PFWAbs.PF", "PFWAbs.Ext", "PFWAbsEna"]);
+    for bad in [0.0, -0.95, 1.01, f64::NAN] {
+        assert!(PowerFactor::injecting(bad, Excitation::Over).plan(&m).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn reactive_power_selects_its_mode_first() {
+    let mut m = der(0);
+    m.set("VarSet_SF", 0).unwrap();
+    m.set("VarSetPct_SF", -1).unwrap();
+    let vars = ReactivePower::vars(-1500.0).revert_after(60).plan(&m).unwrap();
+    assert_eq!(order(&vars), ["VarSetMod", "VarSet", "VarSetRvrtTms", "VarSetEna"]);
+    assert_eq!((words(&vars, "VarSetMod"), words(&vars, "VarSet")), (vec![4], vec![0xFFFF, 0xFA24]));
+    for (reference, mode) in
+        [(Reference::WMax, 0), (Reference::VarMax, 1), (Reference::VarAvailable, 2), (Reference::VaMax, 3)]
+    {
+        let plan = ReactivePower::percent(30.0, reference).revert_to(0.0).plan(&m).unwrap();
+        assert_eq!((words(&plan, "VarSetMod"), words(&plan, "VarSetPct")), (vec![mode], vec![300]));
+        assert_eq!(words(&plan, "VarSetPctRvrt"), [0]);
+    }
+    assert!(ReactivePower::percent(30.0, Reference::WAvailable).plan(&m).is_err());
+    assert!(ReactivePower::percent(101.0, Reference::VarMax).plan(&m).is_err());
+}
+
+#[test]
+fn a_connection_is_permit_service_or_the_legacy_switch() {
+    let der = Model::blank(703, 0).unwrap();
+    assert_eq!(words(&Connection::Disconnect.plan(&der).unwrap(), "ES"), [0]);
+    assert_eq!(words(&Connection::Connect.plan(&der).unwrap(), "ES"), [1]);
+    let mut legacy = Model::blank(123, 0).unwrap();
+    legacy.set("Conn_RvrtTms", 30).unwrap();
+    let plan = Connection::Disconnect.plan(&legacy).unwrap();
+    assert_eq!(order(&plan), ["Conn_RvrtTms", "Conn"]);
+    assert_eq!(plan.steps()[0].words(), [0, 0]);
+    assert_eq!(words(&Connection::Connect.plan(&legacy).unwrap(), "Conn"), [1]);
+}
+
+#[test]
+fn controls_can_be_chosen_at_run_time() {
+    let controls: [Box<dyn Control>; 2] =
+        [Box::new(PowerLimit::percent(50.0)), Box::new(Release::ReactivePower)];
+    let orders: Vec<_> = controls.iter().map(|c| order(&c.plan(&der(0)).unwrap())).collect();
+    assert_eq!(orders, [vec!["WMaxLimPct", "WMaxLimPctEna"], vec!["VarSetEna"]]);
 }

@@ -10,6 +10,7 @@ use crate::def::{Count, PointDef, PointType, Scale};
 use crate::error::Error;
 use crate::model::{Model, Point};
 use crate::value::Decimal;
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -26,9 +27,11 @@ pub const MAX_WRITE: usize = 123;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum Input<'a> {
-    /// A number in the point's unit; scaled and rounded to the nearest representable value.
+    /// A number in the point's unit, taken as the shortest decimal that reads back as it, then
+    /// scaled and rounded to the nearest representable value. [`Written::value`] shows the
+    /// result. A nonzero number that would round to zero is refused.
     Number(f64),
-    /// An exact number in the point's unit.
+    /// An exact number in the point's unit, scaled and rounded in the same way.
     Decimal(Decimal),
     /// An enumeration symbol (`"ENABLED"`) or text, by the point's type.
     Str(&'a str),
@@ -358,8 +361,9 @@ impl Model {
         self.plan([(path, value.into())])
     }
 
-    /// Plan writing several points, one step each in the given order; points of the same
-    /// `sync` group instance share one step, which writes the whole group.
+    /// Plan writing several points in the given order. Points of the same `sync` group instance
+    /// share one step, which writes the whole group; consecutive points in contiguous ascending
+    /// registers share one request. A point may be planned once.
     ///
     /// # Errors
     ///
@@ -383,8 +387,16 @@ impl Model {
             expect: Vec::new(),
             adoption: None,
         };
+        let mut planned = BTreeSet::new();
         for (path, source) in points {
             let point = self.point(path)?;
+            if !planned.insert(point.address()) {
+                return Err(Error::Path {
+                    model: self.id(),
+                    path: point.path(),
+                    reason: "planned twice: a plan sets each point once",
+                });
+            }
             if !point.def().writable {
                 return Err(Error::ReadOnly { model: self.id(), point: point.path() });
             }
@@ -433,7 +445,6 @@ impl Model {
                         .get_mut(offset..offset + written.words.len())
                         .ok_or_else(|| absent(self, &point))?;
                     slot.copy_from_slice(&written.words);
-                    step.written.retain(|w| w.path != written.path);
                     step.written.push(written);
                 }
                 None => plan.steps.push(Step {
@@ -472,6 +483,14 @@ impl Model {
             });
         }
         Ok(plan)
+    }
+
+    /// `value` rounded toward zero at the device's scale factor: a limit rounded away from it
+    /// would allow more than was asked.
+    pub(crate) fn at_most(&self, path: &str, value: f64) -> Result<Input<'static>, Error> {
+        let (exponent, _) = scale_of(&self.point(path)?)?;
+        let floor = Decimal::from_f64(value).and_then(|d| rescale(d, exponent));
+        Ok(floor.map_or(Input::Number(value), |(q, _)| Input::Decimal(Decimal::new(q, exponent))))
     }
 
     /// A model filled with not-implemented values, for simulating a device: `ID` and `L` set,
@@ -614,26 +633,6 @@ fn not_implemented(p: &PointDef) -> Vec<u16> {
     words
 }
 
-/// Round half away from zero without `std`: `as` truncates toward zero and saturates.
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn round(x: f64) -> i128 {
-    let t = x as i128;
-    let frac = x - t as f64;
-    if frac >= 0.5 {
-        t + 1
-    } else if frac <= -0.5 {
-        t - 1
-    } else {
-        t
-    }
-}
-
-/// Whether `v` is a finite whole number.
-#[allow(clippy::float_cmp, clippy::cast_precision_loss)] // exact comparison is the point
-fn is_integral(v: f64) -> bool {
-    v.is_finite() && round(v) as f64 == v
-}
-
 /// The low `n` registers of `bits`, high word first.
 #[allow(clippy::cast_possible_truncation)] // taking 16 bits at a time is the point
 fn split(bits: u64, n: u32) -> Vec<u16> {
@@ -644,16 +643,22 @@ fn pow10(k: u32) -> Option<i128> {
     10i128.checked_pow(k)
 }
 
-/// `value` in units of `10^exponent`, rounded half away from zero.
-fn rescale(value: Decimal, exponent: i8) -> Option<i128> {
+/// `value` in units of `10^exponent`: the quotient toward zero, and whether the rest is at
+/// least half a unit. `None` when it does not fit.
+fn rescale(value: Decimal, exponent: i8) -> Option<(i128, bool)> {
     let shift = i32::from(value.exponent()) - i32::from(exponent);
     if shift >= 0 {
-        value.mantissa().checked_mul(pow10(shift.unsigned_abs())?)
-    } else {
-        let d = pow10(shift.unsigned_abs())?;
-        let (q, r) = (value.mantissa() / d, value.mantissa() % d);
-        Some(if r.abs() * 2 >= d { q + value.mantissa().signum() } else { q })
+        return Some((value.mantissa().checked_mul(pow10(shift.unsigned_abs())?)?, false));
     }
+    // A divisor beyond i128 exceeds every mantissa by far: nothing is left.
+    let Some(d) = pow10(shift.unsigned_abs()) else { return Some((0, false)) };
+    let (q, r) = (value.mantissa() / d, (value.mantissa() % d).abs());
+    Some((q, r >= d - r))
+}
+
+/// `value` in units of `10^exponent`, rounded half away from zero.
+fn nearest(value: Decimal, exponent: i8) -> Option<i128> {
+    rescale(value, exponent).map(|(q, half)| if half { q + value.mantissa().signum() } else { q })
 }
 
 fn encode(
@@ -712,9 +717,10 @@ fn encode(
                     _ => return Err(refuse(format!("no symbol {name}"))),
                 },
                 Input::Bits(b) => i128::from(b),
-                Input::Decimal(d) if d.exponent() == 0 => d.mantissa(),
-                Input::Number(v) if is_integral(v) => round(v),
-                _ => return Err(refuse(String::from("takes a symbol or an integer"))),
+                Input::Decimal(d) => whole(d).ok_or_else(|| refuse(String::from("takes a whole number")))?,
+                Input::Number(v) => Decimal::from_f64(v)
+                    .and_then(whole)
+                    .ok_or_else(|| refuse(String::from("takes a whole number")))?,
             };
             let words = integer_words(def.ty, size, raw).ok_or_else(|| refuse(range_reason(def.ty)))?;
             // As decoding will show it: the symbol's name, or the set bits' names.
@@ -727,25 +733,32 @@ fn encode(
             Ok((words, value))
         }
         ty if ty.is_integer() || matches!(ty, PointType::Raw16 | PointType::Sunssf) => {
-            let decimal = match input {
+            let number = match input {
                 Input::Number(v) if v.is_finite() => {
-                    // v / 10^exponent, rounded half away from zero.
-                    let factor = Decimal::new(1, exponent.saturating_neg()).to_f64();
-                    Decimal::new(round(v * factor), exponent)
+                    Decimal::from_f64(v).ok_or_else(|| refuse(range_reason(ty)))?
                 }
                 Input::Number(_) => return Err(refuse(String::from("not finite"))),
-                Input::Decimal(d) => {
-                    Decimal::new(rescale(d, exponent).ok_or_else(|| refuse(range_reason(ty)))?, exponent)
-                }
+                Input::Decimal(d) => d,
                 Input::Bits(b) => Decimal::new(i128::from(b), exponent),
                 Input::Str(_) => return Err(refuse(String::from("a number point takes a number"))),
             };
+            let decimal =
+                Decimal::new(nearest(number, exponent).ok_or_else(|| refuse(range_reason(ty)))?, exponent);
+            if decimal.mantissa() == 0 && number.mantissa() != 0 {
+                return Err(refuse(format!("{number} rounds to 0 at the scale factor {exponent}")));
+            }
             let words =
                 integer_words(ty, size, decimal.mantissa()).ok_or_else(|| refuse(range_reason(ty)))?;
             Ok((words, decimal.to_string()))
         }
         _ => Err(refuse(format!("{} points are not written", def.ty.name()))),
     }
+}
+
+/// `d` as an integer, if it is one.
+fn whole(d: Decimal) -> Option<i128> {
+    let (q, _) = rescale(d, 0)?;
+    (Decimal::new(q, 0) == d).then_some(q)
 }
 
 fn range_reason(ty: PointType) -> String {

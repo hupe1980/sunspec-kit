@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.0 (2026-12-28)
+
+Breaking changes:
+
+- `Found::next_read(&words, max)` replaces `Found::reads(max)`. A read no longer ends inside a point
+  or a `sync` group; a model over 125 registers (211–214, 160, 807, long curves) could give a value
+  from two moments.
+- A write answered with exception 04, 05, 0B or an unknown code is `StepOutcome::Indeterminate`, not
+  `Refused`: the device may have carried it out. The variant holds the exception `code`.
+- `Report` has a `plan` field, to verify again with `Device::verify`.
+- `PowerLimit` and `StorageLimit` round toward zero.
+- Refused: a nonzero number that would round to 0, and a plan that names a point twice.
+- `Quantity::Current` is `Quantity::AcCurrent`. It and `AcPower` no longer read model 802, whose `W`
+  and `A` are DC.
+- `Decimal` compares and hashes by value: `60.0 == 60`.
+
+Added:
+
+- `AsyncDevice` and `AsyncTransport`, for any async client, `no_std` included; `examples/tokio.rs`.
+- `PowerFactor`, `ReactivePower` (704) and `Connection` (703, 123); `Release` for the first two.
+- `Device::discover_at`, `Discovery::at`: a map at another base address.
+- `Decimal::from_f64`.
+
+Fixed:
+
+- A control without `revert_after` clears a reversion timer left in the device, which would have
+  ended it early; a stale reversion value is disabled.
+- `BatteryReserve::min` is refused above the battery's maximum, and a band moved up writes its maximum
+  first.
+- `Curve` and `FrequencyDroop` refuse a `revert_to` that names no stored curve or the one being
+  written.
+- An answer with the wrong number of registers is `Error::Length`.
+- `Group::raw` leaves out nested groups.
+
 ## 0.3.0 (2026-12-10)
 
 Breaking changes:

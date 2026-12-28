@@ -4,7 +4,7 @@ description = "How sunspec-kit finds the SunS marker and walks the model chain i
 weight = 20
 
 [extra]
-head_title = "SunSpec model discovery: the SunS marker and model chain"
+head_title = "SunSpec discovery: SunS marker and model chain"
 +++
 
 A SunSpec device starts its map with the marker `SunS` (`0x5375 0x6E53`) at one of three
@@ -26,7 +26,11 @@ with a chain that never ends, a model of length 0 or a chain that runs past the 
 space stops discovery with a reason, after a bounded number of reads.
 
 Discovery reads headers only. Reading a model's body is a separate step, in chunks of at
-most 125 registers (`MAX_READ`; set a device's limit with `Device::with_max_read`).
+most 125 registers (`MAX_READ`; set a device's limit with `Device::with_max_read`). A chunk
+ends between points: a counter is never put together from two reads.
+
+A device that keeps its map elsewhere, at 40001 for example, is found by naming the address:
+`Device::discover_at(40_001)`, or `Discovery::at`.
 
 ## How it ended
 
@@ -37,7 +41,7 @@ stop, so a device with a broken tail is still usable.
 | `End` | Meaning |
 |---|---|
 | `Marker` | the end model `0xFFFF`: complete |
-| `NotSunSpec` | no marker at any base address |
+| `NotSunSpec` | no marker at any base address probed |
 | `Refused { address }` | the device refused the read after the last model with exception 02 (*illegal data address*), as some devices do instead of an end model: complete |
 | `Exception { address, code }` | the device refused a header read with another exception (04 device failure, 06 busy, …): the chain may go on |
 | `Unterminated` | model id 0 where a header should be |
@@ -74,7 +78,7 @@ let inventory = discovery.finish();
 
 for found in inventory.models() {
     let mut words = Vec::with_capacity(found.registers());
-    for read in found.reads(125) {
+    while let Some(read) = found.next_read(&words, 125) {
         words.extend(my_client.read_holding_registers(read.address, read.count)?);
     }
     let model = found.decode(words)?;
